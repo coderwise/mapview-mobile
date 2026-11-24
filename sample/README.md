@@ -1,7 +1,7 @@
 # Sample app
 
 A gallery of the map libraries in this repo: one screen per module, exercised through its
-published API, running on **every supported platform** — Android, iOS, Desktop (JVM), JS,
+published API, running on **every supported platform** — Android, iOS, Desktop (JVM), native macOS, JS,
 and Wasm/JS.
 
 These modules are **not published**; they exist to exercise the libraries and serve as
@@ -37,7 +37,8 @@ The Android app declares `INTERNET` for it. The libraries declare no permission 
 |---|---|
 | `:sample:common` | Shared Compose UI (`SampleApp()`), plus the iOS framework + `MainViewController()` entry point |
 | `:sample:android` | Android app (`com.coderwise.libs.sample`) |
-| `:sample:desktop` | Desktop (JVM) app |
+| `:sample:desktop-jvm` | Desktop (JVM) app |
+| `:sample:desktop-macos` | Native macOS app (Kotlin/Native, no JVM); Compose's macOS support is experimental |
 | `:sample:web` | Browser app, built twice: Kotlin/JS and Kotlin/Wasm |
 | `ios/` | XcodeGen project hosting the shared framework |
 
@@ -48,7 +49,10 @@ The Android app declares `INTERNET` for it. The libraries declare no permission 
 ./gradlew :sample:android:installDebug
 
 # Desktop
-./gradlew :sample:desktop:run
+./gradlew :sample:desktop-jvm:run
+
+# Desktop, native macOS (Apple silicon; no JVM)
+./gradlew :sample:desktop-macos:runDebugExecutableMacosArm64
 
 # Browser — Kotlin/JS
 ./gradlew :sample:web:jsBrowserDevelopmentRun
@@ -85,7 +89,7 @@ changes:
 |---|---|
 | Android | adaptive icon (vector foreground + monochrome layer for themed icons) in `android/src/main/res` |
 | iOS | 1024px `AppIcon` in `ios/Sources/Assets.xcassets` |
-| Desktop | `desktop/src/main/resources/icon.png` for the window and Dock; `desktop/icons/` for the packaged `.icns`, `.ico` and `.png` |
+| Desktop | `desktop-jvm/src/main/resources/icon.png` for the window and Dock; `desktop-jvm/icons/` for the packaged `.icns`, `.ico` and `.png` |
 | Web | `favicon.svg` + `favicon.png` in both web targets' resources |
 
 ## Adding an example

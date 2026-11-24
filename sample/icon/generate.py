@@ -128,8 +128,8 @@ def ios(tmp):
 def desktop(tmp):
     # macOS draws a Dock icon as given, so it carries its own margin and corner radius.
     inset = svg(1024, body_rect=(100, 100, 824, 824, 185))
-    icons = SAMPLE / "desktop/icons"
-    render(inset, 512, SAMPLE / "desktop/src/main/resources/icon.png", tmp)
+    icons = SAMPLE / "desktop-jvm/icons"
+    render(inset, 512, SAMPLE / "desktop-jvm/src/main/resources/icon.png", tmp)
     render(inset, 512, icons / "icon.png", tmp)
 
     iconset = tmp / "icon.iconset"
