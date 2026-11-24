@@ -6,13 +6,11 @@ plugins {
     alias(libs.plugins.maven.publish.vanniktech)
 }
 
-group = "com.coderwise.libs"
-version = providers.gradleProperty("libVersion").getOrElse("0.0.0-LOCAL")
 
 @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
 kotlin {
     android {
-        namespace = "com.coderwise.libs.mapview.geojson"
+        namespace = "com.coderwise.libs.mapview.tiles"
         compileSdk = libs.versions.compileSdk.get().toInt()
         minSdk = libs.versions.minSdk.get().toInt()
         withHostTest {}
@@ -30,7 +28,6 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            // api: LatLon and MapOverlayScope are in every signature here.
             api(project(":map-view"))
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
@@ -40,8 +37,8 @@ kotlin {
         commonTest.dependencies {
             implementation(libs.kotlin.test)
         }
-        // A shape is drawn into a Path and tapped through real pointers, and neither is real
-        // without a host behind it. One host is enough: the code under test is common.
+        // Both are exercised by composing and drawing them for real, and one host is enough: the
+        // code under test is common.
         getByName("desktopTest") {
             dependencies {
                 implementation(libs.compose.ui.test)
@@ -52,7 +49,7 @@ kotlin {
     }
 }
 
-// See :utils for publishing notes. Version from the release tag (-PlibVersion, set by the publish
+// See CONTRIBUTING.md for publishing notes. Version from the release tag (-PlibVersion, set by the publish
 // workflow); local builds default to 0.0.0-LOCAL.
 mavenPublishing {
     publishToMavenCentral()
@@ -63,15 +60,15 @@ mavenPublishing {
 
     coordinates(
         "com.coderwise.libs",
-        "map-view-geojson",
+        "map-view-tiles",
         providers.gradleProperty("libVersion").getOrElse("0.0.0-LOCAL"),
     )
 
     pom {
-        name.set("Coderwise Map View GeoJSON")
-        description.set("GeoJSON for com.coderwise.libs:map-view, drawn as an overlay: points, lines and polygons with holes, multi-geometries, styled per layer, gated by zoom, and tappable. A small model of its own and a parser for a JSON string, and the drawing as a DrawScope function for a map that is not on screen. Depends on nothing but Compose.")
+        name.set("Coderwise Map View Tiles")
+        description.set("Tile loading for com.coderwise.libs:map-view: a queue that fills a MapState nearest-the-centre first, and the rule for what a slot shows while its own tile is still coming.")
         inceptionYear.set("2026")
-        url.set("https://github.com/coderwise/libs-mobile")
+        url.set("https://github.com/coderwise/mapview-mobile")
         licenses {
             license {
                 name.set("The Apache License, Version 2.0")
@@ -87,9 +84,9 @@ mavenPublishing {
             }
         }
         scm {
-            url.set("https://github.com/coderwise/libs-mobile")
-            connection.set("scm:git:git://github.com/coderwise/libs-mobile.git")
-            developerConnection.set("scm:git:ssh://git@github.com/coderwise/libs-mobile.git")
+            url.set("https://github.com/coderwise/mapview-mobile")
+            connection.set("scm:git:git://github.com/coderwise/mapview-mobile.git")
+            developerConnection.set("scm:git:ssh://git@github.com/coderwise/mapview-mobile.git")
         }
     }
 }

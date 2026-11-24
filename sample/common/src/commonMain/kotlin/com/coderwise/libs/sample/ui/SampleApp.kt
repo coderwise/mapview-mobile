@@ -38,10 +38,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
-import com.coderwise.libs.utils.horizontalSlideTransition
 
 /**
- * A gallery of the libraries in this repo, running on every supported platform. Each entry is a
+ * A gallery of the map libraries in this repo, running on every supported platform. Each entry is a
  * small screen exercising one module through its public API, meant to be read as much as run.
  *
  * The shell is deliberately plain: a list, a detail screen, and one back affordance, with only
@@ -58,13 +57,12 @@ fun SampleApp() {
         // left the list rather than at the top of it.
         val galleryState = rememberLazyGridState()
 
-        // NavDisplay takes the system back gesture itself, and slides every screen in from the
-        // right and back out again (horizontalSlideTransition, from :utils).
+        // NavDisplay takes the system back gesture itself.
         NavDisplay(
             backStack = backStack,
             onBack = { backStack.removeLastOrNull() },
             entryProvider = { key ->
-                NavEntry(key, metadata = horizontalSlideTransition()) {
+                NavEntry(key) {
                     if (key == GalleryKey) {
                         ExampleGallery(examples, galleryState, onSelect = { backStack.add(it.title) })
                     } else {
@@ -89,7 +87,7 @@ private fun ExampleGallery(
     onSelect: (Example) -> Unit
 ) {
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Coderwise libraries") }) }
+        topBar = { TopAppBar(title = { Text("Coderwise map view") }) }
     ) { inner ->
         // As many columns as fit at a card's comfortable width: one on a phone, which is the
         // list this used to be, and more as the window widens, instead of one card stretched

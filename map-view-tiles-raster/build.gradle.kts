@@ -6,11 +6,13 @@ plugins {
     alias(libs.plugins.maven.publish.vanniktech)
 }
 
+group = "com.coderwise.libs"
+version = providers.gradleProperty("libVersion").getOrElse("0.0.0-LOCAL")
 
 @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
 kotlin {
     android {
-        namespace = "com.coderwise.libs.mapview"
+        namespace = "com.coderwise.libs.mapview.tiles.raster"
         compileSdk = libs.versions.compileSdk.get().toInt()
         minSdk = libs.versions.minSdk.get().toInt()
         withHostTest {}
@@ -28,21 +30,16 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            // TileKey, which a tile cache and anything else that handles tiles without drawing
-            // them can name without Compose. api: it is in MapState's signature.
-            api(project(":map-view-core"))
-            // api, not implementation: Modifier, Composable and Offset are all over the public
-            // surface, so consumers have to see them.
-            api(libs.compose.runtime)
-            api(libs.compose.foundation)
-            api(libs.compose.ui)
+            implementation(libs.compose.runtime)
+            implementation(libs.compose.foundation)
+            implementation(libs.compose.ui)
             implementation(libs.kotlinx.coroutines.core)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
         }
-        // The gesture detector can only be exercised by actually sending it pointers, and one
-        // host is enough for that: the code under test is common.
+        // Both are exercised by composing and drawing them for real, and one host is enough: the
+        // code under test is common.
         getByName("desktopTest") {
             dependencies {
                 implementation(libs.compose.ui.test)
@@ -53,7 +50,7 @@ kotlin {
     }
 }
 
-// See :utils for publishing notes. Version from the release tag (-PlibVersion, set by the publish
+// See CONTRIBUTING.md for publishing notes. Version from the release tag (-PlibVersion, set by the publish
 // workflow); local builds default to 0.0.0-LOCAL.
 mavenPublishing {
     publishToMavenCentral()
@@ -64,15 +61,15 @@ mavenPublishing {
 
     coordinates(
         "com.coderwise.libs",
-        "map-view",
+        "map-view-tiles-raster",
         providers.gradleProperty("libVersion").getOrElse("0.0.0-LOCAL"),
     )
 
     pom {
-        name.set("Coderwise Map View")
-        description.set("Compose Multiplatform map component: a MapView of layered tile slots, a fractional-zoom camera and its gestures, and overlays placed by coordinate. Draws whatever a MapState holds and fetches nothing itself.")
+        name.set("Coderwise Map View Tiles, raster")
+        description.set("Raster tile slot for com.coderwise.libs:map-view: draws the visible fraction of an ImageBitmap. Depends on nothing but Compose.")
         inceptionYear.set("2026")
-        url.set("https://github.com/coderwise/libs-mobile")
+        url.set("https://github.com/coderwise/mapview-mobile")
         licenses {
             license {
                 name.set("The Apache License, Version 2.0")
@@ -88,9 +85,9 @@ mavenPublishing {
             }
         }
         scm {
-            url.set("https://github.com/coderwise/libs-mobile")
-            connection.set("scm:git:git://github.com/coderwise/libs-mobile.git")
-            developerConnection.set("scm:git:ssh://git@github.com/coderwise/libs-mobile.git")
+            url.set("https://github.com/coderwise/mapview-mobile")
+            connection.set("scm:git:git://github.com/coderwise/mapview-mobile.git")
+            developerConnection.set("scm:git:ssh://git@github.com/coderwise/mapview-mobile.git")
         }
     }
 }

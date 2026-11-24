@@ -7,8 +7,6 @@ plugins {
     alias(libs.plugins.kotlin.multiplatform.library)
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.compose.compiler)
-    // For the settings example's @Serializable state.
-    alias(libs.plugins.kotlin.serialization)
 }
 
 kotlin {
@@ -30,22 +28,11 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            implementation(project(":billing"))
-            implementation(project(":camera"))
-            implementation(project(":database"))
-            implementation(project(":filepicker"))
-            implementation(project(":imagepicker"))
-            implementation(project(":locale"))
-            implementation(project(":location"))
-            implementation(project(":logger"))
             implementation(project(":map-view"))
             implementation(project(":map-view-geojson"))
             implementation(project(":map-view-tiles"))
             implementation(project(":map-view-tiles-raster"))
             implementation(project(":map-view-tiles-vector"))
-            implementation(project(":permissions"))
-            implementation(project(":settings"))
-            implementation(project(":utils"))
             // The tile cache and the controls are the sample's own code (sample/cache and
             // sample/controls): copy them if you want them. okio is what FileTileStore is made from.
             implementation(libs.okio)
@@ -55,13 +42,10 @@ kotlin {
             implementation(libs.compose.material3)
             implementation(libs.compose.ui)
             implementation(libs.compose.preview)
-            // The gallery is a NavDisplay; :utils supplies its slide transition.
+            // The gallery is a NavDisplay.
             implementation(libs.navigation3.ui)
-            // Only for the image-picker example: decodeToImageBitmap() is what turns the
-            // bytes :imagepicker hands back into something Image() can draw.
-            implementation(libs.compose.components.resources)
-            // Only for the map engine example: the engine fetches nothing itself, so pointing it
-            // at a real tile server is the sample's job.
+            // The engine fetches nothing itself, so pointing it at a real tile server is the
+            // sample's job.
             implementation(libs.ktor.client.core)
         }
         commonTest.dependencies {

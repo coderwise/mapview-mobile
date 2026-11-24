@@ -27,7 +27,7 @@ import androidx.compose.ui.window.rememberDialogState
 import com.coderwise.libs.sample.ui.SampleApp
 import java.awt.Desktop
 
-private const val APP_NAME = "Coderwise Libraries"
+private const val APP_NAME = "Coderwise Map View"
 private const val APP_VERSION = "1.0.0"
 
 fun main() {

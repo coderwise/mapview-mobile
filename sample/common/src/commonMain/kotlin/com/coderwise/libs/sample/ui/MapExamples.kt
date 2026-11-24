@@ -1,6 +1,6 @@
 package com.coderwise.libs.sample.ui
 
-/** The examples that run everywhere, Wasm included — the map modules. */
+/** The examples that run everywhere, Wasm included. */
 internal fun mapExamples(): List<Example> = listOf(
     Example(
         title = "Map view",

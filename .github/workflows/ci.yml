@@ -75,10 +75,6 @@ jobs:
       - name: Test on the iOS simulator
         run: ./gradlew iosSimulatorArm64Test --continue --stacktrace
 
-      # Only the map modules. The others do not declare an executable js and wasmJs binary, which
-      # the Compose plugin requires before it will run UI tests there
-      # (https://youtrack.jetbrains.com/issue/CMP-4906), so their browser tests cannot run until
-      # they do.
       - name: Test in the browser
         run: >-
           ./gradlew --continue --stacktrace
