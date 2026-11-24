@@ -2,6 +2,9 @@
 
 A tile map for Kotlin Multiplatform, built from small parts so you take the pieces you need.
 Android, iOS (device and simulator), Desktop, JS and Wasm/JS, with a Compose Multiplatform API.
+Native desktop too: `map-view-core` builds for `macosArm64`, `linuxX64`, `linuxArm64` and `mingwX64`;
+the Compose modules for `macosArm64` only (experimental in Compose; consumers set
+`org.jetbrains.compose.experimental.macos.enabled=true`), until Compose publishes Linux and Windows.
 Open source under Apache 2.0 and published to **Maven Central** under `com.coderwise.libs`: add
 `mavenCentral()` and a dependency, no credentials needed.
 

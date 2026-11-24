@@ -16,6 +16,8 @@ kotlin {
         withHostTest {}
     }
     iosArm64(); iosSimulatorArm64()
+    // Compose publishes no Linux or Windows target yet.
+    macosArm64()
     js {
         browser()
         binaries.executable()
