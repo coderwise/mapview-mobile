@@ -219,11 +219,13 @@ fun VectorSlot(
                                 VectorSlotTrace.draw("held", slotW, slotH, held.width, held.height, zoom, src)
                                 drawImage(held, dstSize = IntSize(slotW, slotH))
                             }
-                            // Nothing rasterised yet for this ground: the paths are drawn as they always
-                            // were, once, until the bitmap lands.
+                            // Nothing rasterised yet for this ground: the land colour, which is cheap. Drawing
+                            // the paths here instead is what rasterize exists to avoid — every tile a fast
+                            // pan brings into view would be traced on the render thread on its first frame,
+                            // which is the jank — and the bitmap is a few frames behind at most.
                             else -> {
-                                VectorSlotTrace.draw("paths", slotW, slotH, 0, 0, zoom, src)
-                                drawRenderTile(render, background, zoom, src, magnification())
+                                VectorSlotTrace.draw("flat", slotW, slotH, 0, 0, zoom, src)
+                                drawRect(background)
                             }
                         }
                     }
@@ -269,6 +271,13 @@ private fun Rect.holds(other: Rect) =
 
 private const val RESIZE_SETTLE_MS = 120L
 
+/**
+ * Where tiles are rasterised, two at a time. A fast pan brings a screenful of tiles into view at
+ * once, and unbounded that is every core the device has, the one the UI thread needs included. A
+ * tile whose slot has left the screen by the time its turn comes is cancelled before it draws.
+ */
+private val RasterDispatcher = Dispatchers.Default.limitedParallelism(2)
+
 private val NoBitmap: State<ImageBitmap?> = mutableStateOf(null)
 
 /**
@@ -309,7 +318,7 @@ private fun rememberTileBitmap(
             // running, as a zoom change does) close it under each other. A job that is still waiting
             // when its inputs change is cancelled before it ever draws.
             bitmap.value = render.rasterLock.withLock {
-                withContext(Dispatchers.Default) {
+                withContext(RasterDispatcher) {
                     ImageBitmap(size.width, size.height).also { image ->
                         CanvasDrawScope().draw(density, direction, Canvas(image), size.toSize()) {
                             drawRenderTile(render, background, zoom, src, magnified)
