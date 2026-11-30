@@ -9,6 +9,26 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.toSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.sync.withLock
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import com.coderwise.libs.mapview.tiles.vector.mvt.GeometryType
@@ -87,8 +107,10 @@ fun VectorSlot(
     modifier: Modifier = Modifier,
     alpha: Float = 1f,
     cache: () -> Boolean = Cached,
-    magnification: () -> Float = Unmagnified
-) = VectorSlot(tile.render, tile.background, src, zoom, modifier, alpha, cache, magnification)
+    magnification: () -> Float = Unmagnified,
+    rasterize: Boolean = false,
+    ground: Any? = null
+) = VectorSlot(tile.render, tile.background, src, zoom, modifier, alpha, cache, magnification, rasterize, ground)
 
 /**
  * The same, for a caller holding its own decoded tile: everything here needs is the paths and the
@@ -142,11 +164,16 @@ fun VectorSlot(
     modifier: Modifier = Modifier,
     alpha: Float = 1f,
     cache: () -> Boolean = Cached,
-    magnification: () -> Float = Unmagnified
+    magnification: () -> Float = Unmagnified,
+    rasterize: Boolean = false,
+    ground: Any? = null
 ) {
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val bitmap = if (rasterize) rememberTileBitmap(render, background, zoom, src, size, ground ?: render, magnification) else NoBitmap
     Spacer(
         modifier
             .fillMaxSize()
+            .onSizeChanged { size = it }
             .graphicsLayer {
                 this.alpha = alpha
                 // Read here rather than in composition: this block runs in the draw phase, so a
@@ -155,8 +182,153 @@ fun VectorSlot(
                 compositingStrategy =
                     if (cache()) CompositingStrategy.Offscreen else CompositingStrategy.ModulateAlpha
             }
-            .drawBehind { drawRenderTile(render, background, zoom, src, magnification()) }
+            .then(
+                if (rasterize) {
+                    // What to show until this slot's own bitmap lands, best first: the tile's bitmap
+                    // for this very crop; the part of the tile's bitmap that the crop is (an ancestor
+                    // standing in for a tile still to come is a crop of its own, blurred like the
+                    // stand-in always was, but not a flat square); what this slot last showed for the
+                    // same ground; and the land colour, which reads as a map still loading.
+                    Modifier.drawBehind {
+                        val raster = render.raster
+                        val held = bitmap.value
+                        val slotW = this.size.width.roundToInt()
+                        val slotH = this.size.height.roundToInt()
+                        when {
+                            raster != null && raster.src == src -> {
+                                VectorSlotTrace.draw("own", slotW, slotH, raster.image.width, raster.image.height, zoom, src)
+                                drawImage(raster.image, dstSize = IntSize(slotW, slotH))
+                            }
+                            raster != null && raster.src.holds(src) -> {
+                                VectorSlotTrace.draw("crop", slotW, slotH, raster.image.width, raster.image.height, zoom, src)
+                                val w = raster.image.width
+                                val h = raster.image.height
+                                val left = ((src.left - raster.src.left) / raster.src.width * w).roundToInt()
+                                val top = ((src.top - raster.src.top) / raster.src.height * h).roundToInt()
+                                drawImage(
+                                    raster.image,
+                                    srcOffset = IntOffset(left, top),
+                                    srcSize = IntSize(
+                                        (src.width / raster.src.width * w).roundToInt().coerceAtLeast(1),
+                                        (src.height / raster.src.height * h).roundToInt().coerceAtLeast(1)
+                                    ),
+                                    dstSize = IntSize(slotW, slotH)
+                                )
+                            }
+                            held != null -> {
+                                VectorSlotTrace.draw("held", slotW, slotH, held.width, held.height, zoom, src)
+                                drawImage(held, dstSize = IntSize(slotW, slotH))
+                            }
+                            // Nothing rasterised yet for this ground: the land colour, which is cheap. Drawing
+                            // the paths here instead is what rasterize exists to avoid — every tile a fast
+                            // pan brings into view would be traced on the render thread on its first frame,
+                            // which is the jank — and the bitmap is a few frames behind at most.
+                            else -> {
+                                VectorSlotTrace.draw("flat", slotW, slotH, 0, 0, zoom, src)
+                                drawRect(background)
+                            }
+                        }
+                    }
+                } else {
+                    Modifier.drawBehind { drawRenderTile(render, background, zoom, src, magnification()) }
+                }
+            )
     )
+}
+
+/**
+ * Which way each rasterised slot drew, for finding out why a zoom looks wrong: set [enabled] and a
+ * line of counts is printed every [EVERY] draws — how many slots drew their own bitmap, a crop of
+ * one, the one they held, or paths, and how many of the bitmaps were not the slot's size (a bitmap
+ * is drawn at its own pixel size, so those are the squares).
+ */
+object VectorSlotTrace {
+    var enabled = false
+    private const val EVERY = 60
+    private val counts = HashMap<String, Int>()
+    private var mismatched = 0
+    private var total = 0
+    private var example = ""
+
+    internal fun draw(branch: String, slotW: Int, slotH: Int, imageW: Int, imageH: Int, zoom: Int, src: Rect) {
+        if (!enabled) return
+        counts[branch] = (counts[branch] ?: 0) + 1
+        if (imageW != 0 && (imageW != slotW || imageH != slotH)) {
+            mismatched++
+            if (example.isEmpty()) example = "$branch slot=${slotW}x$slotH image=${imageW}x$imageH z=$zoom src=$src"
+        }
+        if (++total % EVERY == 0) {
+            println("[slot-trace] draws=$total $counts sizeMismatch=$mismatched${if (example.isEmpty()) "" else " e.g. $example"}")
+            counts.clear()
+            mismatched = 0
+            example = ""
+        }
+    }
+}
+
+private fun Rect.holds(other: Rect) =
+    other.left >= left && other.top >= top && other.right <= right && other.bottom <= bottom
+
+private const val RESIZE_SETTLE_MS = 120L
+
+/**
+ * Where tiles are rasterised, two at a time. A fast pan brings a screenful of tiles into view at
+ * once, and unbounded that is every core the device has, the one the UI thread needs included. A
+ * tile whose slot has left the screen by the time its turn comes is cancelled before it draws.
+ */
+private val RasterDispatcher = Dispatchers.Default.limitedParallelism(2)
+
+private val NoBitmap: State<ImageBitmap?> = mutableStateOf(null)
+
+/**
+ * The tile rasterised into a bitmap off the UI thread, for `rasterize`. Until the first one lands
+ * the slot draws nothing, so whatever is stood in for the tile shows through; when the inputs
+ * change (a new zoom level, a different magnification) the old bitmap stays on screen until the
+ * new one is ready, so a tile never blinks out. The bitmap is the slot's size in pixels.
+ */
+@Composable
+private fun rememberTileBitmap(
+    render: RenderTile,
+    background: Color,
+    zoom: Int,
+    src: Rect,
+    size: IntSize,
+    ground: Any,
+    magnification: () -> Float
+): State<ImageBitmap?> {
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    // Keyed on [ground], the place on the map this slot is showing. The grid hands a slot a different
+    // tile as the window moves, and the last bitmap is that of the tile it had; but a slot is also
+    // handed an ancestor standing in, then the tile itself, which is the same ground, and a bitmap
+    // kept across that never blanks the arrival. A caller that does not say what the ground is gets
+    // the careful answer, that a different tile is a different ground.
+    val bitmap = remember(ground) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(render, background, zoom, src, size, density, direction) {
+        if (size.width <= 0 || size.height <= 0) return@LaunchedEffect
+        snapshotFlow(magnification).collectLatest { magnified ->
+            // Already drawn like this, by this slot or another: nothing to do.
+            if (render.raster?.fits(src, zoom, magnified, size.width, size.height) == true) return@collectLatest
+            // A slot that changes size is being zoomed, every frame, and a bitmap is drawn scaled to
+            // the slot meanwhile: wait for the size to hold still before rasterising again, so a
+            // pinch does not start a render per frame that the next frame cancels.
+            if (render.raster?.src == src) delay(RESIZE_SETTLE_MS)
+            // One draw per tile at a time: a Compose `Path` builds its Skia path the first time it is drawn,
+            // and two threads doing that to the same one (a re-render started while the last is still
+            // running, as a zoom change does) close it under each other. A job that is still waiting
+            // when its inputs change is cancelled before it ever draws.
+            bitmap.value = render.rasterLock.withLock {
+                withContext(RasterDispatcher) {
+                    ImageBitmap(size.width, size.height).also { image ->
+                        CanvasDrawScope().draw(density, direction, Canvas(image), size.toSize()) {
+                            drawRenderTile(render, background, zoom, src, magnified)
+                        }
+                    }
+                }
+            }.also { render.raster = TileRaster(src, zoom, magnified, it) }
+        }
+    }
+    return bitmap
 }
 
 /** The default `cache`: see [VectorSlot]. A val, so every slot shares the one lambda. */

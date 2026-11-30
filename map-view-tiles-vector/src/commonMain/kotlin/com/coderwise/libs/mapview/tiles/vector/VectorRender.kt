@@ -24,7 +24,37 @@ import com.coderwise.libs.mapview.tiles.vector.mvt.MvtLayer
  * so a recomposition that reaches it neither rebuilds its draw lambda nor invalidates its drawing.
  */
 @Immutable
-class RenderTile internal constructor(internal val ops: List<TileDrawOp>)
+class RenderTile internal constructor(internal val ops: List<TileDrawOp>) {
+    /**
+     * Held while this tile's paths are being drawn off the UI thread (see `VectorSlot`'s
+     * `rasterize`): a Compose `Path` builds its Skia path the first time it is drawn, and two threads
+     * doing that to one path close it under each other. Per tile, so different tiles still rasterise
+     * in parallel.
+     */
+    internal val rasterLock = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * The last bitmap this tile was rasterised into, for `VectorSlot`'s `rasterize`. It lives with the
+     * tile rather than with a slot because the grid moves tiles between slots as the window shifts:
+     * a tile that comes back after a small move back and forth is drawn from here, at once, not
+     * rasterised again behind a blank. It is only a cache, so it goes when the tile does.
+     */
+    @kotlin.concurrent.Volatile
+    internal var raster: TileRaster? = null
+}
+
+/** A tile's bitmap and the part of the tile ([src]) it shows. */
+internal class TileRaster(
+    val src: androidx.compose.ui.geometry.Rect,
+    val zoom: Int,
+    val magnification: Float,
+    val image: androidx.compose.ui.graphics.ImageBitmap
+) {
+    /** Whether it is still what drawing the tile at this size and zoom would give. */
+    fun fits(src: androidx.compose.ui.geometry.Rect, zoom: Int, magnification: Float, width: Int, height: Int) =
+        this.src == src && this.zoom == zoom && this.magnification == magnification &&
+            image.width == width && image.height == height
+}
 
 sealed interface TileDrawOp
 private class FillOp(val path: Path, val color: Color) : TileDrawOp
