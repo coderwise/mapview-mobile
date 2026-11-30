@@ -293,8 +293,9 @@ private fun VectorMapContent(
                     s.toString(),
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(12.dp)
+                        // Below the chip row, at the start: the top end holds the north button.
+                        .align(Alignment.TopStart)
+                        .padding(start = 12.dp, top = 64.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
                         .padding(8.dp)
