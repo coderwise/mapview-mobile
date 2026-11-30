@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.sync.withLock
@@ -171,6 +172,7 @@ fun VectorSlot(
     rasterize: Boolean = false,
     ground: Any? = null
 ) {
+    val tracer = LocalVectorSlotTracer.current
     var size by remember { mutableStateOf(IntSize.Zero) }
     val bitmap = if (rasterize) rememberTileBitmap(render, background, zoom, src, size, ground ?: render, magnification) else NoBitmap
     Spacer(
@@ -199,11 +201,11 @@ fun VectorSlot(
                         val slotH = this.size.height.roundToInt()
                         when {
                             raster != null && raster.src == src -> {
-                                VectorSlotTrace.draw("own", slotW, slotH, raster.image.width, raster.image.height, zoom, src)
+                                tracer?.onDraw("own", slotW, slotH, raster.image.width, raster.image.height, zoom, src)
                                 drawImage(raster.image, dstSize = IntSize(slotW, slotH))
                             }
                             raster != null && raster.src.holds(src) -> {
-                                VectorSlotTrace.draw("crop", slotW, slotH, raster.image.width, raster.image.height, zoom, src)
+                                tracer?.onDraw("crop", slotW, slotH, raster.image.width, raster.image.height, zoom, src)
                                 val w = raster.image.width
                                 val h = raster.image.height
                                 val left = ((src.left - raster.src.left) / raster.src.width * w).roundToInt()
@@ -219,7 +221,7 @@ fun VectorSlot(
                                 )
                             }
                             held != null -> {
-                                VectorSlotTrace.draw("held", slotW, slotH, held.width, held.height, zoom, src)
+                                tracer?.onDraw("held", slotW, slotH, held.width, held.height, zoom, src)
                                 drawImage(held, dstSize = IntSize(slotW, slotH))
                             }
                             // Nothing rasterised yet for this ground: the land colour, which is cheap. Drawing
@@ -227,7 +229,7 @@ fun VectorSlot(
                             // pan brings into view would be traced on the render thread on its first frame,
                             // which is the jank — and the bitmap is a few frames behind at most.
                             else -> {
-                                VectorSlotTrace.draw("flat", slotW, slotH, 0, 0, zoom, src)
+                                tracer?.onDraw("flat", slotW, slotH, 0, 0, zoom, src)
                                 drawRect(background)
                             }
                         }
@@ -240,34 +242,29 @@ fun VectorSlot(
 }
 
 /**
- * Which way each rasterised slot drew, for finding out why a zoom looks wrong: set [enabled] and a
- * line of counts is printed every [EVERY] draws — how many slots drew their own bitmap, a crop of
- * one, the one they held, or paths, and how many of the bitmaps were not the slot's size (a bitmap
- * is drawn at its own pixel size, so those are the squares).
+ * Told how each rasterised slot drew, for finding out why a map looks wrong while it moves: [branch]
+ * says which bitmap was drawn — `own` (the tile's), `crop` (part of one, an ancestor standing in),
+ * `held` (what the slot showed last for the same ground) or `flat` (nothing yet, the land colour) —
+ * with the slot's size and the bitmap's in pixels, `0` when there was no bitmap.
+ *
+ * Called from the draw phase of every slot, on whatever thread draws, so an implementation keeps
+ * to counting. Provide one with [LocalVectorSlotTracer] around the map; nothing is traced, and
+ * nothing is paid, where there is none.
  */
-object VectorSlotTrace {
-    var enabled = false
-    private const val EVERY = 60
-    private val counts = HashMap<String, Int>()
-    private var mismatched = 0
-    private var total = 0
-    private var example = ""
-
-    internal fun draw(branch: String, slotW: Int, slotH: Int, imageW: Int, imageH: Int, zoom: Int, src: Rect) {
-        if (!enabled) return
-        counts[branch] = (counts[branch] ?: 0) + 1
-        if (imageW != 0 && (imageW != slotW || imageH != slotH)) {
-            mismatched++
-            if (example.isEmpty()) example = "$branch slot=${slotW}x$slotH image=${imageW}x$imageH z=$zoom src=$src"
-        }
-        if (++total % EVERY == 0) {
-            println("[slot-trace] draws=$total $counts sizeMismatch=$mismatched${if (example.isEmpty()) "" else " e.g. $example"}")
-            counts.clear()
-            mismatched = 0
-            example = ""
-        }
-    }
+fun interface VectorSlotTracer {
+    fun onDraw(
+        branch: String,
+        slotWidth: Int,
+        slotHeight: Int,
+        imageWidth: Int,
+        imageHeight: Int,
+        zoom: Int,
+        src: Rect
+    )
 }
+
+/** The [VectorSlotTracer] the slots under it report to, or `null` for none, which is the default. */
+val LocalVectorSlotTracer = staticCompositionLocalOf<VectorSlotTracer?> { null }
 
 private fun Rect.holds(other: Rect) =
     other.left >= left && other.top >= top && other.right <= right && other.bottom <= bottom
