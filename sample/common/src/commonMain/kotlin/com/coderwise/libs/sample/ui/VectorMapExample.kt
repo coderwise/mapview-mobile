@@ -260,7 +260,10 @@ private fun VectorMapContent(
             // Dev flag: draw each tile as one cached bitmap instead of replaying its paths.
             FilterChip(
                 selected = bitmapTiles,
-                onClick = { bitmapTiles = !bitmapTiles },
+                onClick = {
+                    bitmapTiles = !bitmapTiles
+                    com.coderwise.libs.mapview.tiles.vector.VectorSlotTrace.enabled = bitmapTiles
+                },
                 label = { Text("Bitmap tiles") }
             )
             if (recordFrames) {

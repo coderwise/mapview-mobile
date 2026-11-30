@@ -12,7 +12,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.toSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -21,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.sync.withLock
 import androidx.compose.ui.graphics.Canvas
@@ -181,13 +184,48 @@ fun VectorSlot(
             }
             .then(
                 if (rasterize) {
-                    // Until the bitmap lands, the land colour: a flat tile reads as a map still
-                    // loading, where nothing reads as a hole in it.
+                    // What to show until this slot's own bitmap lands, best first: the tile's bitmap
+                    // for this very crop; the part of the tile's bitmap that the crop is (an ancestor
+                    // standing in for a tile still to come is a crop of its own, blurred like the
+                    // stand-in always was, but not a flat square); what this slot last showed for the
+                    // same ground; and the land colour, which reads as a map still loading.
                     Modifier.drawBehind {
-                        // The tile's own bitmap first, whichever slot made it; failing that the one this
-                        // slot was showing for the same ground.
-                        val image = render.raster?.takeIf { it.src == src }?.image ?: bitmap.value
-                        if (image != null) drawImage(image) else drawRect(background)
+                        val raster = render.raster
+                        val held = bitmap.value
+                        val slotW = this.size.width.roundToInt()
+                        val slotH = this.size.height.roundToInt()
+                        when {
+                            raster != null && raster.src == src -> {
+                                VectorSlotTrace.draw("own", slotW, slotH, raster.image.width, raster.image.height, zoom, src)
+                                drawImage(raster.image, dstSize = IntSize(slotW, slotH))
+                            }
+                            raster != null && raster.src.holds(src) -> {
+                                VectorSlotTrace.draw("crop", slotW, slotH, raster.image.width, raster.image.height, zoom, src)
+                                val w = raster.image.width
+                                val h = raster.image.height
+                                val left = ((src.left - raster.src.left) / raster.src.width * w).roundToInt()
+                                val top = ((src.top - raster.src.top) / raster.src.height * h).roundToInt()
+                                drawImage(
+                                    raster.image,
+                                    srcOffset = IntOffset(left, top),
+                                    srcSize = IntSize(
+                                        (src.width / raster.src.width * w).roundToInt().coerceAtLeast(1),
+                                        (src.height / raster.src.height * h).roundToInt().coerceAtLeast(1)
+                                    ),
+                                    dstSize = IntSize(slotW, slotH)
+                                )
+                            }
+                            held != null -> {
+                                VectorSlotTrace.draw("held", slotW, slotH, held.width, held.height, zoom, src)
+                                drawImage(held, dstSize = IntSize(slotW, slotH))
+                            }
+                            // Nothing rasterised yet for this ground: the paths are drawn as they always
+                            // were, once, until the bitmap lands.
+                            else -> {
+                                VectorSlotTrace.draw("paths", slotW, slotH, 0, 0, zoom, src)
+                                drawRenderTile(render, background, zoom, src, magnification())
+                            }
+                        }
                     }
                 } else {
                     Modifier.drawBehind { drawRenderTile(render, background, zoom, src, magnification()) }
@@ -195,6 +233,41 @@ fun VectorSlot(
             )
     )
 }
+
+/**
+ * Which way each rasterised slot drew, for finding out why a zoom looks wrong: set [enabled] and a
+ * line of counts is printed every [EVERY] draws — how many slots drew their own bitmap, a crop of
+ * one, the one they held, or paths, and how many of the bitmaps were not the slot's size (a bitmap
+ * is drawn at its own pixel size, so those are the squares).
+ */
+object VectorSlotTrace {
+    var enabled = false
+    private const val EVERY = 60
+    private val counts = HashMap<String, Int>()
+    private var mismatched = 0
+    private var total = 0
+    private var example = ""
+
+    internal fun draw(branch: String, slotW: Int, slotH: Int, imageW: Int, imageH: Int, zoom: Int, src: Rect) {
+        if (!enabled) return
+        counts[branch] = (counts[branch] ?: 0) + 1
+        if (imageW != 0 && (imageW != slotW || imageH != slotH)) {
+            mismatched++
+            if (example.isEmpty()) example = "$branch slot=${slotW}x$slotH image=${imageW}x$imageH z=$zoom src=$src"
+        }
+        if (++total % EVERY == 0) {
+            println("[slot-trace] draws=$total $counts sizeMismatch=$mismatched${if (example.isEmpty()) "" else " e.g. $example"}")
+            counts.clear()
+            mismatched = 0
+            example = ""
+        }
+    }
+}
+
+private fun Rect.holds(other: Rect) =
+    other.left >= left && other.top >= top && other.right <= right && other.bottom <= bottom
+
+private const val RESIZE_SETTLE_MS = 120L
 
 private val NoBitmap: State<ImageBitmap?> = mutableStateOf(null)
 
@@ -227,6 +300,10 @@ private fun rememberTileBitmap(
         snapshotFlow(magnification).collectLatest { magnified ->
             // Already drawn like this, by this slot or another: nothing to do.
             if (render.raster?.fits(src, zoom, magnified, size.width, size.height) == true) return@collectLatest
+            // A slot that changes size is being zoomed, every frame, and a bitmap is drawn scaled to
+            // the slot meanwhile: wait for the size to hold still before rasterising again, so a
+            // pinch does not start a render per frame that the next frame cancels.
+            if (render.raster?.src == src) delay(RESIZE_SETTLE_MS)
             // One draw per tile at a time: a Compose `Path` builds its Skia path the first time it is drawn,
             // and two threads doing that to the same one (a re-render started while the last is still
             // running, as a zoom change does) close it under each other. A job that is still waiting
