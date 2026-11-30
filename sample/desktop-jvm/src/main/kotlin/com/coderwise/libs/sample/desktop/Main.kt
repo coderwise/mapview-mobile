@@ -26,6 +26,8 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberDialogState
 import com.coderwise.libs.sample.ui.SampleApp
 import java.awt.Desktop
+import java.awt.Taskbar
+import javax.imageio.ImageIO
 
 private const val APP_NAME = "Coderwise Map View"
 private const val APP_VERSION = "1.0.0"
@@ -39,6 +41,17 @@ fun main() {
             BitmapPainter(useResource("icon.png", ::loadImageBitmap))
         }
         var showAbout by remember { mutableStateOf(false) }
+
+        // Window(icon = ...) does not reach the macOS Dock, and -Xdock:icon only covers the Gradle
+        // run task. Setting the Taskbar icon covers every launch (IDE, jar, Gradle).
+        LaunchedEffect(Unit) {
+            if (Taskbar.isTaskbarSupported() && Taskbar.getTaskbar().isSupported(Taskbar.Feature.ICON_IMAGE)) {
+                runCatching {
+                    Taskbar.getTaskbar().iconImage =
+                        ImageIO.read(Thread.currentThread().contextClassLoader.getResource("icon.png"))
+                }
+            }
+        }
 
         // macOS's standard About panel names the app after the bundle, which for a run from Gradle
         // is the JDK's ("java"). Taking the menu entry over is the one way to say what this is.
