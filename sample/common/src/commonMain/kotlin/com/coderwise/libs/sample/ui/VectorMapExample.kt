@@ -7,7 +7,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -243,7 +246,9 @@ private fun VectorMapContent(
         MapControls(camera)
 
         Row(
-            Modifier.align(Alignment.TopStart).padding(12.dp),
+            // Scrolls: five chips are wider than a phone, and a chip that is squeezed to fit is one
+            // that cannot be tapped.
+            Modifier.align(Alignment.TopStart).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             FilterChip(
@@ -271,6 +276,13 @@ private fun VectorMapContent(
                     selected = frameStats.scripted,
                     onClick = { scope.launch { runPanScript(camera, frameStats) } },
                     label = { Text("Run pan script") }
+                )
+                // Over-zoomed past the source's last level, where a tile is measured smaller than it
+                // is shown and scaled up by the grid.
+                FilterChip(
+                    selected = false,
+                    onClick = { scope.launch { runPanScript(camera, frameStats, zoom = 16.11f, degreesPerSecond = 0.011) } },
+                    label = { Text("Pan z16") }
                 )
             }
         }

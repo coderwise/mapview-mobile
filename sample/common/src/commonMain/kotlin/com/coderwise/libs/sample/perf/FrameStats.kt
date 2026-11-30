@@ -134,7 +134,8 @@ suspend fun runPanScript(
     camera: MapCameraState,
     stats: FrameStats,
     start: LatLon = LatLon(51.5074, -0.1278),
-    zoom: Float = 14f
+    zoom: Float = 14f,
+    degreesPerSecond: Double = SCRIPT_DEGREES_PER_SECOND
 ) {
     suspend fun pass(record: Boolean) {
         camera.moveTo(start, zoom)
@@ -147,7 +148,7 @@ suspend fun runPanScript(
             val t = (withFrameNanos { it } - t0) / 1e9
             if (t >= SCRIPT_SECONDS) break
             camera.moveTo(
-                LatLon(start.lat + 0.004 * sin(t * 0.6), start.lon + SCRIPT_DEGREES_PER_SECOND * t),
+                LatLon(start.lat + 0.004 * sin(t * 0.6), start.lon + degreesPerSecond * t),
                 zoom
             )
         }
