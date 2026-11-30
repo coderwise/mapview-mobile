@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -50,6 +51,9 @@ import com.coderwise.libs.sample.controls.NorthButton
 import com.coderwise.libs.sample.controls.ScaleBar
 import com.coderwise.libs.sample.controls.ZoomButtons
 import com.coderwise.libs.sample.controls.turnTo
+import com.coderwise.libs.sample.perf.RecordFrames
+import com.coderwise.libs.sample.perf.rememberFrameStats
+import com.coderwise.libs.sample.perf.runPanScript
 import com.coderwise.libs.mapview.geojson.Feature
 import com.coderwise.libs.mapview.geojson.FeatureCollection
 import com.coderwise.libs.mapview.geojson.GeoJson
@@ -147,6 +151,9 @@ private fun VectorMapContent(
     identify: suspend (Press) -> List<MapFeature>
 ) {
     var showWater by remember { mutableStateOf(false) }
+    var recordFrames by remember { mutableStateOf(false) }
+    var bitmapTiles by remember { mutableStateOf(false) }
+    val frameStats = rememberFrameStats("vector-map")
     var found by remember { mutableStateOf<List<MapFeature>?>(null) }
     var routePicked by remember { mutableStateOf(false) }
     var geoPicked by remember { mutableStateOf<String?>(null) }
@@ -172,7 +179,12 @@ private fun VectorMapContent(
         MapView(camera, Modifier.fillMaxSize()) {
             layer(tiles) { key ->
                 tiles.shown(key)?.let {
-                    VectorSlot(it.content, it.src, viewZoom, magnification = LocalTileMagnification.current)
+                    VectorSlot(
+                        it.content, it.src, viewZoom,
+                        magnification = LocalTileMagnification.current,
+                        rasterize = bitmapTiles,
+                        ground = key
+                    )
                 }
             }
             // Water over the tiles it came from, so the shape reads against the map it belongs to.
@@ -230,12 +242,50 @@ private fun VectorMapContent(
 
         MapControls(camera)
 
-        FilterChip(
-            selected = showWater,
-            onClick = { showWater = !showWater },
-            label = { Text("Water shape") },
-            modifier = Modifier.align(Alignment.TopStart).padding(12.dp)
-        )
+        Row(
+            Modifier.align(Alignment.TopStart).padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = showWater,
+                onClick = { showWater = !showWater },
+                label = { Text("Water shape") }
+            )
+            // Dev flag: off by default, so the sample is unchanged unless asked.
+            FilterChip(
+                selected = recordFrames,
+                onClick = { recordFrames = !recordFrames; frameStats.reset() },
+                label = { Text("Frame stats") }
+            )
+            // Dev flag: draw each tile as one cached bitmap instead of replaying its paths.
+            FilterChip(
+                selected = bitmapTiles,
+                onClick = { bitmapTiles = !bitmapTiles },
+                label = { Text("Bitmap tiles") }
+            )
+            if (recordFrames) {
+                FilterChip(
+                    selected = frameStats.scripted,
+                    onClick = { scope.launch { runPanScript(camera, frameStats) } },
+                    label = { Text("Run pan script") }
+                )
+            }
+        }
+        RecordFrames(camera, frameStats, recordFrames)
+        if (recordFrames) {
+            frameStats.summary?.let { s ->
+                Text(
+                    s.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
+                        .padding(8.dp)
+                )
+            }
+        }
 
         found?.let { features ->
             FeatureCard(features, Modifier.align(Alignment.BottomStart).padding(12.dp))
