@@ -18,6 +18,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -54,6 +55,7 @@ import com.coderwise.libs.sample.controls.NorthButton
 import com.coderwise.libs.sample.controls.ScaleBar
 import com.coderwise.libs.sample.controls.ZoomButtons
 import com.coderwise.libs.sample.controls.turnTo
+import com.coderwise.libs.sample.perf.CountingSlotTracer
 import com.coderwise.libs.sample.perf.RecordFrames
 import com.coderwise.libs.sample.perf.rememberFrameStats
 import com.coderwise.libs.sample.perf.runPanScript
@@ -70,6 +72,7 @@ import com.coderwise.libs.mapview.tiles.rememberTileState
 import com.coderwise.libs.mapview.tiles.shown
 import com.coderwise.libs.mapview.tiles.vector.MapFeature
 import com.coderwise.libs.mapview.tiles.vector.VectorLabels
+import com.coderwise.libs.mapview.tiles.vector.LocalVectorSlotTracer
 import com.coderwise.libs.mapview.tiles.vector.VectorSlot
 import com.coderwise.libs.mapview.tiles.vector.VectorStyle
 import com.coderwise.libs.mapview.tiles.vector.VectorTile
@@ -157,6 +160,7 @@ private fun VectorMapContent(
     var recordFrames by remember { mutableStateOf(false) }
     var bitmapTiles by remember { mutableStateOf(false) }
     val frameStats = rememberFrameStats("vector-map")
+    val slotTracer = remember { CountingSlotTracer() }
     var found by remember { mutableStateOf<List<MapFeature>?>(null) }
     var routePicked by remember { mutableStateOf(false) }
     var geoPicked by remember { mutableStateOf<String?>(null) }
@@ -179,67 +183,74 @@ private fun VectorMapContent(
             scope.launch { found = identify(at.pressOn(camera.zoom)) }
         }
     ) {
-        MapView(camera, Modifier.fillMaxSize()) {
-            layer(tiles) { key ->
-                tiles.shown(key)?.let {
-                    VectorSlot(
-                        it.content, it.src, viewZoom,
-                        magnification = LocalTileMagnification.current,
-                        rasterize = bitmapTiles,
-                        ground = key
-                    )
-                }
-            }
-            // Water over the tiles it came from, so the shape reads against the map it belongs to.
-            if (showWater) {
+        // The slots report how each drew while Bitmap tiles is on, to stdout, a line per 60 draws.
+        CompositionLocalProvider(LocalVectorSlotTracer provides if (bitmapTiles) slotTracer else null) {
+            MapView(camera, Modifier.fillMaxSize()) {
                 layer(tiles) { key ->
-                    tiles.shown(key)?.let { shown ->
-                        shown.content.water?.let { WaterShape(it, shown.src) }
+                    tiles.shown(key)?.let {
+                        VectorSlot(
+                            it.content, it.src, viewZoom,
+                            magnification = LocalTileMagnification.current,
+                            rasterize = bitmapTiles,
+                            ground = key
+                        )
                     }
                 }
-            }
-            // Names in a layer of their own, over every tile: a name sits where its town is, which
-            // is as often as not across a seam.
-            layer(tiles) { key ->
-                tiles.shown(key)?.let {
-                    VectorLabels(
-                        tile = it.content,
-                        src = it.src,
-                        bearing = camera.bearing,
-                        // Past z16 on a dense screen the layer is scaled up, and so would the names be,
-                        // as the roads would above.
-                        magnification = LocalTileMagnification.current
+                // Water over the tiles it came from, so the shape reads against the map it belongs to.
+                if (showWater) {
+                    layer(tiles) { key ->
+                        tiles.shown(key)?.let { shown ->
+                            shown.content.water?.let { WaterShape(it, shown.src) }
+                        }
+                    }
+                }
+                // Names in a layer of their own, over every tile: a name sits where its town is, which
+                // is as often as not across a seam.
+                layer(tiles) { key ->
+                    tiles.shown(key)?.let {
+                        VectorLabels(
+                            tile = it.content,
+                            src = it.src,
+                            bearing = camera.bearing,
+                            // Past z16 on a dense screen the layer is scaled up, and so would the names be,
+                            // as the roads would above.
+                            magnification = LocalTileMagnification.current
+                        )
+                    }
+                }
+                // A line of the app's own over the map. Tapping it picks it, and the tap goes no further:
+                // the feature card only answers for taps that missed it.
+                overlay {
+                    // Layers go in the order they are declared. Whichever shape is nearest the tap gets
+                    // it, not whichever is on top, and a tap in the hole of the zone is the map's.
+                    GeoJson(
+                        zones,
+                        style = GeoJsonStyle(
+                            fill = Color(0x2243A047),
+                            stroke = Color(0xFF2E7D32),
+                            strokeWidth = 2.dp
+                        ),
+                        onFeatureClick = { geoPicked = it.label(); found = null }
+                    )
+                    GeoJson(
+                        trails,
+                        style = GeoJsonStyle(stroke = Color(0xFF6A1B9A), strokeWidth = 4.dp),
+                        onFeatureClick = { geoPicked = it.label(); found = null }
+                    )
+                    // Gated by zoom: not drawn, and not tappable, until the map is zoomed in this far.
+                    GeoJson(
+                        landmarks,
+                        style = GeoJsonStyle(pointColor = Color(0xFFEF6C00), pointRadius = 7.dp),
+                        minZoom = 15f,
+                        onFeatureClick = { geoPicked = it.label(); found = null }
+                    )
+                    Polyline(
+                        points = ROUTE,
+                        color = if (routePicked) ROUTE_PICKED else ROUTE_COLOR,
+                        width = if (routePicked) 9.dp else 5.dp,
+                        onClick = { routePicked = true; geoPicked = null }
                     )
                 }
-            }
-            // A line of the app's own over the map. Tapping it picks it, and the tap goes no further:
-            // the feature card only answers for taps that missed it.
-            overlay {
-                // Layers go in the order they are declared. Whichever shape is nearest the tap gets
-                // it, not whichever is on top, and a tap in the hole of the zone is the map's.
-                GeoJson(
-                    zones,
-                    style = GeoJsonStyle(fill = Color(0x2243A047), stroke = Color(0xFF2E7D32), strokeWidth = 2.dp),
-                    onFeatureClick = { geoPicked = it.label(); found = null }
-                )
-                GeoJson(
-                    trails,
-                    style = GeoJsonStyle(stroke = Color(0xFF6A1B9A), strokeWidth = 4.dp),
-                    onFeatureClick = { geoPicked = it.label(); found = null }
-                )
-                // Gated by zoom: not drawn, and not tappable, until the map is zoomed in this far.
-                GeoJson(
-                    landmarks,
-                    style = GeoJsonStyle(pointColor = Color(0xFFEF6C00), pointRadius = 7.dp),
-                    minZoom = 15f,
-                    onFeatureClick = { geoPicked = it.label(); found = null }
-                )
-                Polyline(
-                    points = ROUTE,
-                    color = if (routePicked) ROUTE_PICKED else ROUTE_COLOR,
-                    width = if (routePicked) 9.dp else 5.dp,
-                    onClick = { routePicked = true; geoPicked = null }
-                )
             }
         }
 
@@ -248,7 +259,8 @@ private fun VectorMapContent(
         Row(
             // Scrolls: five chips are wider than a phone, and a chip that is squeezed to fit is one
             // that cannot be tapped.
-            Modifier.align(Alignment.TopStart).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp),
+            Modifier.align(Alignment.TopStart).fillMaxWidth()
+                .horizontalScroll(rememberScrollState()).padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             FilterChip(
@@ -265,10 +277,7 @@ private fun VectorMapContent(
             // Dev flag: draw each tile as one cached bitmap instead of replaying its paths.
             FilterChip(
                 selected = bitmapTiles,
-                onClick = {
-                    bitmapTiles = !bitmapTiles
-                    com.coderwise.libs.mapview.tiles.vector.VectorSlotTrace.enabled = bitmapTiles
-                },
+                onClick = { bitmapTiles = !bitmapTiles },
                 label = { Text("Bitmap tiles") }
             )
             if (recordFrames) {
@@ -281,7 +290,16 @@ private fun VectorMapContent(
                 // is shown and scaled up by the grid.
                 FilterChip(
                     selected = false,
-                    onClick = { scope.launch { runPanScript(camera, frameStats, zoom = 16.11f, degreesPerSecond = 0.011) } },
+                    onClick = {
+                        scope.launch {
+                            runPanScript(
+                                camera,
+                                frameStats,
+                                zoom = 16.11f,
+                                degreesPerSecond = 0.011
+                            )
+                        }
+                    },
                     label = { Text("Pan z16") }
                 )
             }
@@ -363,7 +381,8 @@ private fun BoxScope.MapControls(camera: MapCameraState) {
 private inline fun <reified G : Geometry> FeatureCollection.only() =
     FeatureCollection(features.filter { it.geometry is G })
 
-private fun Feature.label() = "${properties["kind"] ?: "feature"}: ${properties["name"] ?: id ?: "—"}"
+private fun Feature.label() =
+    "${properties["kind"] ?: "feature"}: ${properties["name"] ?: id ?: "—"}"
 
 /** What a tap turned up, in the order the query ranks it: most specific thing first. */
 @Composable
