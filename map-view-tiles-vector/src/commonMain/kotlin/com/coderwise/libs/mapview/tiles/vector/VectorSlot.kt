@@ -12,6 +12,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.roundToInt
@@ -41,6 +43,7 @@ import kotlin.math.atan2
 import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Decodes a vector tile into the paths that draw it, in the colours [style] asks for.
@@ -271,6 +274,9 @@ private fun Rect.holds(other: Rect) =
 
 private const val RESIZE_SETTLE_MS = 120L
 
+/** The longest side a tile's bitmap is rasterised at; a bigger slot has it drawn scaled up. */
+private const val MAX_RASTER_PX = 1024f
+
 /**
  * Where tiles are rasterised, two at a time. A fast pan brings a screenful of tiles into view at
  * once, and unbounded that is every core the device has, the one the UI thread needs included. A
@@ -308,19 +314,32 @@ private fun rememberTileBitmap(
         if (size.width <= 0 || size.height <= 0) return@LaunchedEffect
         snapshotFlow(magnification).collectLatest { magnified ->
             // Already drawn like this, by this slot or another: nothing to do.
-            if (render.raster?.fits(src, zoom, magnified, size.width, size.height) == true) return@collectLatest
+            // The bitmap is at most MAX_RASTER_PX a side however big the slot is: an over-zoomed tile is
+            // measured at its whole box, and at z16 on a phone that is ~2900 px square, 33 MB of bitmap
+            // that takes a second to draw and a frame to upload. It is drawn scaled to the slot, a little
+            // soft past that size.
+            val scale = minOf(1f, MAX_RASTER_PX / maxOf(size.width, size.height).toFloat())
+            val width = (size.width * scale).roundToInt().coerceAtLeast(1)
+            val height = (size.height * scale).roundToInt().coerceAtLeast(1)
+            if (render.raster?.fits(src, zoom, magnified, width, height) == true) return@collectLatest
             // A slot that changes size is being zoomed, every frame, and a bitmap is drawn scaled to
             // the slot meanwhile: wait for the size to hold still before rasterising again, so a
             // pinch does not start a render per frame that the next frame cancels.
-            if (render.raster?.src == src) delay(RESIZE_SETTLE_MS)
+            if (render.raster?.src == src) delay(RESIZE_SETTLE_MS.milliseconds)
             // One draw per tile at a time: a Compose `Path` builds its Skia path the first time it is drawn,
             // and two threads doing that to the same one (a re-render started while the last is still
             // running, as a zoom change does) close it under each other. A job that is still waiting
             // when its inputs change is cancelled before it ever draws.
             bitmap.value = render.rasterLock.withLock {
                 withContext(RasterDispatcher) {
-                    ImageBitmap(size.width, size.height).also { image ->
-                        CanvasDrawScope().draw(density, direction, Canvas(image), size.toSize()) {
+                    ImageBitmap(width, height).also { image ->
+                        // The density scales with the bitmap, so widths in dp come out in proportion.
+                        CanvasDrawScope().draw(
+                            Density(density.density * scale, density.fontScale),
+                            direction,
+                            Canvas(image),
+                            Size(width.toFloat(), height.toFloat())
+                        ) {
                             drawRenderTile(render, background, zoom, src, magnified)
                         }
                     }
