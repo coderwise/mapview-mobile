@@ -21,6 +21,8 @@ import kotlin.test.assertTrue
  * pixel that is no longer transparent.
  */
 class DrawVectorLabelsTest {
+    init { useSkiko() }
+
 
     private val side = 256
 
