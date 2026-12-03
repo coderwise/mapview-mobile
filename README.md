@@ -1,5 +1,9 @@
 # Coderwise Map View
 
+[![CI](https://github.com/coderwise/mapview-mobile/actions/workflows/ci.yml/badge.svg)](https://github.com/coderwise/mapview-mobile/actions/workflows/ci.yml)
+[![Maven Central](https://img.shields.io/maven-central/v/com.coderwise.libs/map-view)](https://central.sonatype.com/artifact/com.coderwise.libs/map-view)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+
 A tile map for Kotlin Multiplatform, built from small parts so you take the pieces you need.
 Android, iOS (device and simulator), Desktop, JS and Wasm/JS, with a Compose Multiplatform API.
 Native desktop too: `map-view-core` builds for `macosArm64`, `linuxX64`, `linuxArm64` and `mingwX64`;
