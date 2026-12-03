@@ -6,7 +6,9 @@ plugins {
 
 android {
     namespace = "com.coderwise.libs.sample.android"
-    compileSdk = libs.versions.compileSdk.get().toInt()
+    compileSdk {
+        version = release(libs.versions.compileSdk.get().toInt()) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "com.coderwise.libs.sample"

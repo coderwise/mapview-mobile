@@ -11,7 +11,9 @@ version = providers.gradleProperty("libVersion").getOrElse("0.0.0-LOCAL")
 kotlin {
     android {
         namespace = "com.coderwise.libs.mapview.core"
-        compileSdk = libs.versions.compileSdk.get().toInt()
+        compileSdk {
+            version = release(libs.versions.compileSdk.get().toInt()) { minorApiLevel = 1 }
+        }
         minSdk = libs.versions.minSdk.get().toInt()
         withHostTest {}
     }

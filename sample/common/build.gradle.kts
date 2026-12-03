@@ -12,7 +12,9 @@ plugins {
 kotlin {
     android {
         namespace = "com.coderwise.libs.sample.common"
-        compileSdk = libs.versions.compileSdk.get().toInt()
+        compileSdk {
+            version = release(libs.versions.compileSdk.get().toInt()) { minorApiLevel = 1 }
+        }
         minSdk = libs.versions.minSdk.get().toInt()
         withHostTest {}
     }
@@ -23,8 +25,8 @@ kotlin {
         }
     }
     macosArm64()
-    js { browser() }
-    wasmJs { browser() }
+    js { browser(); binaries.executable() }
+    wasmJs { browser(); binaries.executable() }
     jvm("desktop")
 
     sourceSets {
