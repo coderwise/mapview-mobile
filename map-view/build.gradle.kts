@@ -11,9 +11,7 @@ plugins {
 kotlin {
     android {
         namespace = "com.coderwise.libs.mapview"
-        compileSdk {
-            version = release(libs.versions.compileSdk.get().toInt()) { minorApiLevel = 1 }
-        }
+        compileSdk = libs.versions.compileSdk.get().toInt()
         minSdk = libs.versions.minSdk.get().toInt()
         withHostTest {}
     }

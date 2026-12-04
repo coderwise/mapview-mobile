@@ -13,8 +13,6 @@ import kotlinx.coroutines.runBlocking
  * for — which is the order a collision is settled in.
  */
 class NameLayersTest {
-    init { useSkiko() }
-
 
     private val everything = tile(
         "place" to listOf(point(2048, 2048, "name" to "Town", "class" to "city")),

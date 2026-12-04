@@ -26,8 +26,6 @@ import kotlin.test.assertTrue
  * paint alike.
  */
 class DrawStrokeTest {
-    init { useSkiko() }
-
 
     private val side = 256
     private val extent = 4096
