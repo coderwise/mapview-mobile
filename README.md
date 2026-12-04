@@ -18,7 +18,7 @@ Open source under Apache 2.0 and published to **Maven Central** under `com.coder
 
 ```kotlin
 // build.gradle.kts, in commonMain
-implementation("com.coderwise.libs:map-view:0.4.0")
+implementation("com.coderwise.libs:map-view:0.5.0")
 ```
 
 ## Quick start
@@ -31,9 +31,9 @@ decide how a tile is fetched. Add the three modules, plus any HTTP client:
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("com.coderwise.libs:map-view:0.4.0")              // MapView, camera, gestures
-            implementation("com.coderwise.libs:map-view-tiles:0.4.0")        // TileQueue
-            implementation("com.coderwise.libs:map-view-tiles-raster:0.4.0") // RasterSlot
+            implementation("com.coderwise.libs:map-view:0.5.0")              // MapView, camera, gestures
+            implementation("com.coderwise.libs:map-view-tiles:0.5.0")        // TileQueue
+            implementation("com.coderwise.libs:map-view-tiles-raster:0.5.0") // RasterSlot
             implementation("io.ktor:ktor-client-core:3.6.2")                 // or any HTTP client
         }
     }
@@ -82,12 +82,12 @@ screen. A complete, runnable version with overlays is in the
 
 | Library | Version | What it gives you |
 |---|---|---|
-| [`map-view`](map-view) | `0.4.0` | The map itself: layered tiles, camera and gestures, and overlays placed by coordinate. See its [README](map-view/README.md). |
-| `map-view-tiles` | `0.4.0` | Tile loading that fills the screen from the centre outward, and keeps something on screen while a tile arrives. |
-| `map-view-tiles-raster` | `0.4.0` | Image tiles. |
-| `map-view-tiles-vector` | `0.4.0` | Vector (MVT) tiles with a restyleable look, widths that scale with zoom, labels, and "what did I just tap on". |
-| [`map-view-geojson`](map-view-geojson) | `0.4.0` | GeoJSON on the map: points, lines and polygons, styled per layer, tappable. |
-| [`map-view-core`](map-view-core) | `0.4.0` | The tile address type, with no UI dependency — for tile caches and other code that handles tiles without drawing them. |
+| [`map-view`](map-view) | `0.5.0` | The map itself: layered tiles, camera and gestures, and overlays placed by coordinate. See its [README](map-view/README.md). |
+| `map-view-tiles` | `0.5.0` | Tile loading that fills the screen from the centre outward, and keeps something on screen while a tile arrives. |
+| `map-view-tiles-raster` | `0.5.0` | Image tiles. |
+| `map-view-tiles-vector` | `0.5.0` | Vector (MVT) tiles with a restyleable look, widths that scale with zoom, labels, and "what did I just tap on". |
+| [`map-view-geojson`](map-view-geojson) | `0.5.0` | GeoJSON on the map: points, lines and polygons, styled per layer, tappable. |
+| [`map-view-core`](map-view-core) | `0.5.0` | The tile address type, with no UI dependency — for tile caches and other code that handles tiles without drawing them. |
 
 A live gallery of the map on all five platforms is in [`sample/`](sample); see its
 [README](sample/README.md).
