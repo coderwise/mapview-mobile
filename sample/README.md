@@ -14,7 +14,7 @@ the library it demonstrates.
 
 | Example | Module | What it shows |
 |---|---|---|
-| Vector map | `:map-view-tiles-vector` | The same `MapView` and queue with a slot that draws decoded geometry instead of a bitmap: tap the map and the tile says what is under your finger, and the water toggle shows the coastline a tile carries. Wires its slots with `rememberTileState`, where the raster example wires the same two by hand. On live OpenFreeMap vector tiles. |
+| Vector map | `:map-view-tiles-vector` | The same `MapView` and queue with a slot that draws decoded geometry instead of a bitmap: tap the map and the tile says what is under your finger. Wires its slots with `rememberTileState`, where the raster example wires the same two by hand. On live OpenFreeMap vector tiles. |
 | Map view | `:map-view` | Layered tile slots in one `MapView`, a `TileQueue` filling the state, and a magnified ancestor standing in until a tile lands — plus routes, search-result pins and a tap that drops one. On live OpenStreetMap tiles, fetched by the example with Ktor: the engine fetches nothing itself. |
 
 Both examples talk to the network. The raster one

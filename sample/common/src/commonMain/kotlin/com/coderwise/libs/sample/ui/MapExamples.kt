@@ -17,8 +17,7 @@ internal fun mapExamples(): List<Example> = listOf(
         module = ":map-view-tiles-vector",
         summary = "The same MapView and the same queue, with a slot that draws decoded geometry " +
             "instead of a bitmap — so the map knows what it is drawing. Tap it and the tile says " +
-            "what is under your finger, and the water toggle shows the coastline a tile carries " +
-            "for anything drawn over the sea.",
+            "what is under your finger.",
         fillsScreen = true
     ) { VectorMapExample() }
 )

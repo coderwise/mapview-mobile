@@ -1,6 +1,7 @@
 package com.coderwise.libs.sample.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,7 @@ import com.coderwise.libs.mapview.MapView
 import com.coderwise.libs.mapview.Polyline
 import com.coderwise.libs.mapview.TileKey
 import com.coderwise.libs.mapview.ZOOM_LIMITS
+import com.coderwise.libs.mapview.flyTo
 import com.coderwise.libs.mapview.mapGestures
 import com.coderwise.libs.mapview.rememberMapCameraState
 import com.coderwise.libs.mapview.tiles.TileQueue
@@ -47,6 +49,7 @@ import io.ktor.client.statement.readRawBytes
 import io.ktor.http.HttpHeaders
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
@@ -73,11 +76,22 @@ internal fun MapViewExample() {
     // fetches what is nearest the middle of it first, and drops what leaves the screen unstarted.
     remember { TileQueue(scope, tiles, capacity = 96) { key -> osmTile(http, key) } }
 
+    // One flight at a time: a press while the last is still flying takes over from where the
+    // camera is, so repeated presses keep stepping instead of queueing up.
+    val flights = remember { MutatorMutex() }
+    fun zoomBy(levels: Float) {
+        scope.launch {
+            flights.mutate {
+                camera.flyTo(camera.center, (camera.zoom + levels).coerceIn(ZOOM_LIMITS))
+            }
+        }
+    }
+
     MapViewExampleContent(
         camera = camera,
         tiles = tiles,
-        onZoomIn = { camera.moveTo(camera.center, (camera.zoom + 1f).coerceIn(ZOOM_LIMITS)) },
-        onZoomOut = { camera.moveTo(camera.center, (camera.zoom - 1f).coerceIn(ZOOM_LIMITS)) }
+        onZoomIn = { zoomBy(1f) },
+        onZoomOut = { zoomBy(-1f) }
     )
 }
 

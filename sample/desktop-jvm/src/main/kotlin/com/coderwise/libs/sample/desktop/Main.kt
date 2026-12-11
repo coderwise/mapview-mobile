@@ -67,7 +67,7 @@ fun main() {
             onCloseRequest = ::exitApplication,
             title = APP_NAME,
             icon = painter,
-            state = rememberWindowState(size = DpSize(1100.dp, 1000.dp))
+            state = rememberWindowState(size = DpSize(1000.dp, 750.dp))
         ) {
             SampleApp()
         }
