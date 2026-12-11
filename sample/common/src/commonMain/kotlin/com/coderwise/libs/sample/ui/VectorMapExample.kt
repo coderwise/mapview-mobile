@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -157,6 +156,7 @@ private fun VectorMapContent(
     identify: suspend (Press) -> List<MapFeature>
 ) {
     var showWater by remember { mutableStateOf(false) }
+    var devTools by remember { mutableStateOf(false) }
     var recordFrames by remember { mutableStateOf(false) }
     var bitmapTiles by remember { mutableStateOf(false) }
     val frameStats = rememberFrameStats("vector-map")
@@ -260,35 +260,43 @@ private fun VectorMapContent(
             // Scrolls: five chips are wider than a phone, and a chip that is squeezed to fit is one
             // that cannot be tapped.
             Modifier.align(Alignment.TopStart).fillMaxWidth()
-                .horizontalScroll(rememberScrollState()).padding(12.dp),
+                .horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 76.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            FilterChip(
+            MapChip(
                 selected = showWater,
                 onClick = { showWater = !showWater },
                 label = { Text("Water shape") }
             )
             // Dev flag: off by default, so the sample is unchanged unless asked.
-            FilterChip(
-                selected = recordFrames,
-                onClick = { recordFrames = !recordFrames; frameStats.reset() },
-                label = { Text("Frame stats") }
+            // Tucked behind one chip so the screen stays clean for a screenshot or a recording.
+            MapChip(
+                selected = devTools,
+                onClick = { devTools = !devTools; if (!devTools) { recordFrames = false; bitmapTiles = false } },
+                label = { Text("Dev") }
             )
-            // Dev flag: draw each tile as one cached bitmap instead of replaying its paths.
-            FilterChip(
-                selected = bitmapTiles,
-                onClick = { bitmapTiles = !bitmapTiles },
-                label = { Text("Bitmap tiles") }
-            )
+            if (devTools) {
+                MapChip(
+                    selected = recordFrames,
+                    onClick = { recordFrames = !recordFrames; frameStats.reset() },
+                    label = { Text("Frame stats") }
+                )
+                // Draw each tile as one cached bitmap instead of replaying its paths.
+                MapChip(
+                    selected = bitmapTiles,
+                    onClick = { bitmapTiles = !bitmapTiles },
+                    label = { Text("Bitmap tiles") }
+                )
+            }
             if (recordFrames) {
-                FilterChip(
+                MapChip(
                     selected = frameStats.scripted,
                     onClick = { scope.launch { runPanScript(camera, frameStats) } },
                     label = { Text("Run pan script") }
                 )
                 // Over-zoomed past the source's last level, where a tile is measured smaller than it
                 // is shown and scaled up by the grid.
-                FilterChip(
+                MapChip(
                     selected = false,
                     onClick = {
                         scope.launch {
@@ -313,7 +321,7 @@ private fun VectorMapContent(
                     modifier = Modifier
                         // Below the chip row, at the start: the top end holds the north button.
                         .align(Alignment.TopStart)
-                        .padding(start = 12.dp, top = 64.dp)
+                        .padding(start = 12.dp, top = 124.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
                         .padding(8.dp)
@@ -322,7 +330,7 @@ private fun VectorMapContent(
         }
 
         found?.let { features ->
-            FeatureCard(features, Modifier.align(Alignment.BottomStart).padding(12.dp))
+            FeatureCard(features, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 72.dp))
         }
         geoPicked?.let { label ->
             Text(
@@ -330,10 +338,10 @@ private fun VectorMapContent(
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(12.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
-                    .padding(10.dp)
+                    .padding(start = 12.dp, bottom = 72.dp)
+                    .floating(14.dp)
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f))
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
             )
         }
 
@@ -365,16 +373,16 @@ private fun BoxScope.MapControls(camera: MapCameraState) {
     ZoomButtons(
         onZoomIn = { zoomBy(1f) },
         onZoomOut = { zoomBy(-1f) },
-        modifier = Modifier.align(Alignment.CenterEnd).padding(12.dp),
+        modifier = Modifier.align(Alignment.CenterEnd).padding(12.dp).floating(14.dp),
         canZoomIn = camera.zoom < camera.zoomRange.endInclusive,
         canZoomOut = camera.zoom > camera.zoomRange.start
     )
     NorthButton(
         bearing = camera.bearing,
         onClick = { scope.launch { camera.turnTo(0f) } },
-        modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
+        modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).floating(50.dp)
     )
-    ScaleBar(camera.metersPerDp, Modifier.align(Alignment.TopCenter).padding(12.dp))
+    ScaleBar(camera.metersPerDp, Modifier.align(Alignment.BottomStart).padding(12.dp), background = Color.White.copy(alpha = 0.9f))
 }
 
 /** The features of [this] whose geometry is a [G]: one layer's worth, to be drawn in one style. */
@@ -389,10 +397,10 @@ private fun Feature.label() =
 private fun FeatureCard(features: List<MapFeature>, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
-            .widthIn(max = 260.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
-            .padding(10.dp),
+            .widthIn(max = 280.dp)
+            .floating(14.dp)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         if (features.isEmpty()) {

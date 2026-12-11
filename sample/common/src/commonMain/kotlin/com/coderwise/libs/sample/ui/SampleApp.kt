@@ -1,6 +1,19 @@
 package com.coderwise.libs.sample.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CardDefaults
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,18 +25,15 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -49,7 +59,7 @@ import androidx.navigation3.ui.NavDisplay
  */
 @Composable
 fun SampleApp() {
-    MaterialTheme {
+    SampleTheme {
         val examples = remember { sampleExamples() }
         // The back stack is the gallery, then at most one example (keyed by its title).
         val backStack = remember { mutableStateListOf<Any>(GalleryKey) }
@@ -79,95 +89,163 @@ fun SampleApp() {
 
 private data object GalleryKey
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ExampleGallery(
     examples: List<Example>,
     listState: LazyGridState,
     onSelect: (Example) -> Unit
 ) {
-    Scaffold(
-        topBar = { TopAppBar(title = { Text("Coderwise map view") }) }
-    ) { inner ->
-        // As many columns as fit at a card's comfortable width: one on a phone, which is the
-        // list this used to be, and more as the window widens, instead of one card stretched
-        // across a desktop or browser window.
+    Scaffold(containerColor = MaterialTheme.colorScheme.background) { inner ->
+        // As many columns as fit at a card's comfortable width: one on a phone, more as the
+        // window widens, instead of one card stretched across a desktop or browser window.
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = CARD_MIN_WIDTH),
             state = listState,
             modifier = Modifier.fillMaxSize().padding(inner),
             contentPadding = PaddingValues(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) { GalleryHero() }
+            itemsIndexed(examples, key = { _, e -> e.title }) { index, example ->
+                ExampleCard(example, index, onClick = { onSelect(example) })
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) { GalleryFooter() }
+        }
+    }
+}
+
+private val CARD_MIN_WIDTH = 440.dp
+
+private val PLATFORMS = listOf("Android", "iOS", "Desktop", "Web")
+
+@Composable
+private fun GalleryHero() {
+    MapBanner(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)),
+        seed = 3
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 28.dp, vertical = 36.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }) { GalleryIntro() }
-            items(examples, key = { it.title }) { example ->
-                ExampleCard(example, onClick = { onSelect(example) })
+            Text(
+                "MAPVIEW",
+                style = MaterialTheme.typography.labelLarge,
+                letterSpacing = 3.sp,
+                color = Amber
+            )
+            Text(
+                "Maps for\nKotlin Multiplatform",
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            Text(
+                "One Compose map engine. Raster or vector tiles, routes, pins and GeoJSON " +
+                    "\u2014 the same code on every screen.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = Color.White.copy(alpha = 0.82f),
+                modifier = Modifier.widthIn(max = 520.dp)
+            )
+            Row(
+                modifier = Modifier.padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PLATFORMS.forEach { PlatformPill(it) }
             }
         }
     }
 }
 
-private val CARD_MIN_WIDTH = 320.dp
-
 @Composable
-private fun GalleryIntro() {
+private fun PlatformPill(name: String) {
     Text(
-        text = "Each entry demonstrates one module through its published API. Every module " +
-            "builds for every target, so this same list runs on Android, iOS, desktop, and " +
-            "both browser builds — what changes between them is what each platform does with " +
-            "the call.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(bottom = 4.dp)
+        name,
+        style = MaterialTheme.typography.labelMedium,
+        color = Color.White,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color.White.copy(alpha = 0.16f))
+            .padding(horizontal = 12.dp, vertical = 6.dp)
     )
 }
 
 @Composable
-private fun ExampleCard(example: Example, onClick: () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+private fun GalleryFooter() {
+    Text(
+        "Open source \u00b7 Apache-2.0 \u00b7 github.com/coderwise/mapview.mobile",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+    )
+}
+
+private val BANNER_COLORS = listOf(
+    Color(0xFF6750A4) to Color(0xFF2E1A5E),
+    Color(0xFF00796B) to Color(0xFF0B3D3A),
+    Color(0xFF3F51B5) to Color(0xFF1A2368)
+)
+
+@Composable
+private fun ExampleCard(example: Example, index: Int, onClick: () -> Unit) {
+    val (from, to) = BANNER_COLORS[index % BANNER_COLORS.size]
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+    ) {
+        MapBanner(Modifier.fillMaxWidth().height(120.dp), from, to, seed = index + 1) {
+            Text(
+                example.module,
+                style = MaterialTheme.typography.labelMedium,
+                fontFamily = FontFamily.Monospace,
+                color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(14.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.28f))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(example.title, style = MaterialTheme.typography.titleMedium)
-            ModuleLabel(example.module)
+            Text(example.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Text(
                 text = example.summary,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 // Cards in one grid row are sized by their own content, so a row only reads as
-                // even if every summary takes the same three lines.
-                minLines = 3,
-                maxLines = 3,
+                // even if every summary takes the same four lines.
+                minLines = 4,
+                maxLines = 4,
                 overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                "Open example \u2192",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 4.dp)
             )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ExampleScreen(example: Example, onBack: () -> Unit) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(example.title, style = MaterialTheme.typography.titleMedium)
-                        ModuleLabel(example.module)
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(BackArrow, contentDescription = "Back")
-                    }
-                }
-            )
-        }
-    ) { inner ->
+    Scaffold(containerColor = MaterialTheme.colorScheme.background) { inner ->
         if (example.fillsScreen) {
-            Box(Modifier.fillMaxSize().padding(inner)) { example.content() }
+            // The map takes the whole screen; the title and back button float over it.
+            Box(Modifier.fillMaxSize().padding(inner)) {
+                example.content()
+                FloatingHeader(example, onBack, Modifier.align(Alignment.TopStart).padding(12.dp))
+            }
         } else {
             Column(
                 modifier = Modifier
@@ -177,6 +255,7 @@ private fun ExampleScreen(example: Example, onBack: () -> Unit) {
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                FloatingHeader(example, onBack, Modifier.shadow(0.dp))
                 Text(
                     text = example.summary,
                     style = MaterialTheme.typography.bodyMedium,
@@ -184,6 +263,31 @@ private fun ExampleScreen(example: Example, onBack: () -> Unit) {
                 )
                 example.content()
             }
+        }
+    }
+}
+
+/** Back button and title in one rounded plate, small enough to leave the map visible. */
+@Composable
+private fun FloatingHeader(example: Example, onBack: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .floating(28.dp)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
+            .padding(end = 18.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(BackArrow, contentDescription = "Back", tint = MaterialTheme.colorScheme.primary)
+        }
+        Column(Modifier.padding(vertical = 6.dp)) {
+            Text(example.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                example.module,
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.primary
+            )
         }
     }
 }
@@ -216,15 +320,6 @@ private val BackArrow: ImageVector = ImageVector.Builder(
         close()
     }
 }.build()
-
-@Composable
-private fun ModuleLabel(module: String) {
-    Text(
-        text = module,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.primary
-    )
-}
 
 @Preview
 @Composable

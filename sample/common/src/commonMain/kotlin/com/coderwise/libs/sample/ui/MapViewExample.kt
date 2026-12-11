@@ -101,11 +101,9 @@ private fun MapViewExampleContent(
         }
     ) {
         MapView(camera, Modifier.fillMaxSize()) {
-            // One layer draws the tiles; the next goes over all of them, so a tile placed later
-            // cannot paint over it. What a slot shows while its own tile is still coming — here
+            // One layer draws the tiles. What a slot shows while its own tile is still coming — here
             // the nearest ancestor, magnified — is `shown`.
             layer(tiles) { key -> tiles.shown(key)?.let { RasterSlot(it.content, it.src) } }
-            layer(tiles) { key -> TileName(key) }
             // None of what follows came from a tile: routes, pins and labels, put where they are.
             overlay {
                 ROUTES.forEach { route ->
@@ -167,14 +165,6 @@ private fun Pin(color: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/** Which tile is which, over the map rather than inside it — the second layer, doing something. */
-@Composable
-private fun TileName(key: TileKey) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Plate("${key.z}/${key.x}/${key.y}")
-    }
-}
-
 @Composable
 internal fun Plate(text: String, modifier: Modifier = Modifier) {
     Text(
@@ -182,9 +172,9 @@ internal fun Plate(text: String, modifier: Modifier = Modifier) {
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurface,
         modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.75f))
-            .padding(horizontal = 6.dp, vertical = 3.dp)
+            .floating(8.dp)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
+            .padding(horizontal = 8.dp, vertical = 4.dp)
     )
 }
 

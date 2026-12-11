@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilledTonalButton
+import com.coderwise.libs.sample.controls.ZoomButtons
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -33,8 +33,7 @@ internal fun ZoomControls(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         zoom?.let { ZoomReadout(it) }
-        FilledTonalButton(onClick = onZoomIn) { Text("+") }
-        FilledTonalButton(onClick = onZoomOut) { Text("−") }
+        ZoomButtons(onZoomIn = onZoomIn, onZoomOut = onZoomOut, modifier = Modifier.floating(14.dp))
     }
 }
 
@@ -43,9 +42,9 @@ internal fun ZoomControls(
 internal fun ZoomReadout(zoom: Float, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-        shadowElevation = 2.dp
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        shadowElevation = 4.dp
     ) {
         Text(
             text = "z ${zoom.toDouble().formatted(1)}",

@@ -24,6 +24,7 @@ import androidx.compose.ui.window.DialogWindow
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberDialogState
+import androidx.compose.ui.window.rememberWindowState
 import com.coderwise.libs.sample.ui.SampleApp
 import java.awt.Desktop
 import java.awt.Taskbar
@@ -61,7 +62,13 @@ fun main() {
             }
         }
 
-        Window(onCloseRequest = ::exitApplication, title = APP_NAME, icon = painter) {
+        // Tall enough for the whole gallery (hero, both cards, footer) without scrolling.
+        Window(
+            onCloseRequest = ::exitApplication,
+            title = APP_NAME,
+            icon = painter,
+            state = rememberWindowState(size = DpSize(1100.dp, 1000.dp))
+        ) {
             SampleApp()
         }
 
