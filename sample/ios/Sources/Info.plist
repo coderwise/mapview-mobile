@@ -22,6 +22,9 @@
     <!-- Required before the location example can ask for while-in-use access. -->
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>The location example reads your position once, or while you watch it, to show what the library returns. The sample stores and sends nothing.</string>
+    <!-- Required by Compose Multiplatform on iPhones with a 120 Hz display. -->
+    <key>CADisableMinimumFrameDurationOnPhone</key>
+    <true/>
     <key>UILaunchScreen</key>
     <dict/>
 </dict>
