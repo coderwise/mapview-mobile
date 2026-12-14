@@ -4,6 +4,8 @@
 [![Maven Central](https://img.shields.io/maven-central/v/com.coderwise.libs/map-view)](https://central.sonatype.com/artifact/com.coderwise.libs/map-view)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
+**[Try the live demo](https://coderwise.com/mapview-mobile/)** (the Wasm sample, in your browser).
+
 A tile map for Kotlin Multiplatform, built from small parts so you take the pieces you need.
 Android, iOS (device and simulator), Desktop, JS and Wasm/JS, with a Compose Multiplatform API.
 Native desktop too: `macosArm64` (experimental in Compose; consumers set
