@@ -1,7 +1,7 @@
 package com.coderwise.libs.mapview
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.DecayAnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -59,7 +59,7 @@ fun Modifier.mapGestures(
     val scope = rememberCoroutineScope()
     // Android's scroll-fling spline stops a map dead — a 2000 px/s flick coasted a third of a
     // screen. Maps want low friction: you throw the world and it drifts.
-    val decay = remember { exponentialDecay<Offset>(frictionMultiplier = 0.45f, absVelocityThreshold = 60f) }
+    val decay = remember { exponentialDecay<Float>(frictionMultiplier = 0.45f, absVelocityThreshold = 60f) }
     var fling by remember { mutableStateOf<Job?>(null) }
 
     return pointerInput(camera, rotatable) {
@@ -86,11 +86,7 @@ fun Modifier.mapGestures(
                 // gesture hands its hold on the camera to the fling rather than ending it here.
                 fling = scope.launch {
                     try {
-                        var last = Offset.Zero
-                        Animatable(Offset.Zero, Offset.VectorConverter).animateDecay(throwing, decay) {
-                            camera.pan(value.x - last.x, value.y - last.y, density)
-                            last = value
-                        }
+                        flingBy(throwing, decay) { dx, dy -> camera.pan(dx, dy, density) }
                     } finally {
                         camera.endInteraction()
                     }
@@ -178,6 +174,31 @@ private const val TURN_SLOP_DEGREES = 20f
 
 internal const val MIN_FLING_DP = 20f
 internal const val MAX_FLING_DP = 3_000f
+
+/**
+ * Coasts a throw to rest, calling [onStep] with how far to pan on each frame.
+ *
+ * The decay runs on the throw's speed, one number, and each frame's distance is split along the
+ * direction of the throw. Decaying x and y as two axes of an Offset instead gives each its own
+ * duration, since each stops when its own speed falls under the threshold. The animation runs for
+ * the longer one, and on the last frame the shorter axis is snapped to a target worked out at its
+ * own end: a throw of (-2500, -120) px/s ended with a 30 px jump on y.
+ */
+internal suspend fun flingBy(
+    throwing: Offset,
+    decay: DecayAnimationSpec<Float>,
+    onStep: (dx: Float, dy: Float) -> Unit
+) {
+    val speed = throwing.getDistance()
+    if (speed == 0f) return
+    val direction = throwing / speed
+    var last = 0f
+    Animatable(0f).animateDecay(speed, decay) {
+        val step = value - last
+        onStep(direction.x * step, direction.y * step)
+        last = value
+    }
+}
 
 /** Null if the lift-off was a drag rather than a throw; otherwise clamped so nothing teleports. */
 internal fun flingVelocity(vx: Float, vy: Float, min: Float = MIN_FLING_DP, max: Float = MAX_FLING_DP): Offset? {
