@@ -6,6 +6,31 @@ Notes for maintainers and contributors. For what the libraries do, see the [READ
 [sample](sample/common/src/commonMain/kotlin/com/coderwise/libs/sample/controls) instead of
 depending on them.
 
+## Contributing
+
+Issues and pull requests are welcome. For a bigger change, open an issue first so the approach can be
+agreed before you write it.
+
+**Build and test.** JDK 21 and the Gradle wrapper are enough for the desktop and Android host tests:
+
+```bash
+./gradlew desktopTest testAndroidHostTest
+```
+
+The iOS tests need a Mac (`./gradlew iosSimulatorArm64Test`), and the browser tests need Chrome
+(`./gradlew :map-view:jsBrowserTest :map-view:wasmJsBrowserTest`, and the same for the other modules).
+CI runs these on every pull request: [`ci.yml`](.github/workflows/ci.yml). The sample apps live under
+[`sample/`](sample); the web one is published at <https://coderwise.com/mapview-mobile/>.
+
+**Pull requests.**
+- Keep one change per pull request, and say what it does and why in the description.
+- A bug fix comes with a test that fails without it, where the code can be tested at all.
+- The libraries stay pure Kotlin on Compose: no `expect`/`actual` in the modules, and no dependencies
+  beyond Compose and kotlinx.coroutines. A change that needs one is worth an issue first.
+- Public API is still `0.x` and can change, but a change to it should say so in the description.
+- Measurements help for performance changes: say what you ran, on which target, and the frame times
+  before and after.
+
 ## Publishing
 
 Modules are released via the
