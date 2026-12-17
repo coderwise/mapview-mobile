@@ -351,7 +351,9 @@ private fun rememberTileBitmap(
                 // A slot that changes size is being zoomed, every frame, and a bitmap is drawn scaled to
                 // the slot meanwhile: wait for the size to hold still before rasterising again, so a
                 // pinch does not start a render per frame that the next frame cancels.
-                val settled = render.raster?.src == src
+                // Counting this slot's own bitmap too: past a source's last level several cells draw
+                // parts of one tile, and the tile keeps only the last of their bitmaps.
+                val settled = render.raster?.src == src || bitmap.value != null
                 if (settled) delay(RESIZE_SETTLE_MS.milliseconds)
                 // One draw per tile at a time: a Compose `Path` builds its Skia path the first time it is
                 // drawn, and two threads doing that to the same one (a re-render started while the last is

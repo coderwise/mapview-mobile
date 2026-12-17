@@ -120,10 +120,13 @@ internal fun VectorMapExample() {
         }
     }
     // Slots and the queue that fills them in one call — the raster example wires the same two up
-    // by hand, which is worth reading once. Only to 14: OpenFreeMap's planet tiles stop there, and
-    // past it the grid lays the deepest level out bigger rather than asking for tiles that do not
-    // exist.
-    val tiles = rememberTileState(zoomRange = 0..SOURCE_MAX_ZOOM, capacity = 64) { key ->
+    // by hand, which is worth reading once. Tiles only to 14, where OpenFreeMap's planet tiles stop;
+    // the grid goes on dividing past it, and each deeper cell draws its part of the z14 tile.
+    val tiles = rememberTileState(
+        zoomRange = 0..(SOURCE_MAX_ZOOM + OVERZOOM_LEVELS),
+        capacity = 64,
+        sourceMaxZoom = SOURCE_MAX_ZOOM
+    ) { key ->
         vectorTile(tileBytes, key, style)
     }
     // The camera stops a few levels past the source's last, which pinch, double tap and the buttons
@@ -160,8 +163,8 @@ private fun VectorMapContent(
     val geo = remember { parseGeoJson(SAMPLE_GEOJSON) }
     val landmarks = remember(geo) { geo.only<Geometry.Point>() }
     // What the slots resolve widths and zoom gates against. From the camera rather than from the
-    // cell, because the cell stops where the source does — OpenFreeMap's planet build stops at 14,
-    // so a cell is a z14 cell at z17 too, and a road asked to grow past z14 never would. Derived,
+    // tile, because the tile stops where the source does — OpenFreeMap's planet build stops at 14,
+    // so a z17 cell draws part of a z14 tile, and a road asked to grow past z14 never would. Derived,
     // so a pinch reaches the slots when it crosses a level and not sixty times a second.
     val viewZoom by remember(camera) { derivedStateOf { floor(camera.zoom).toInt() } }
 
@@ -419,8 +422,9 @@ private const val OPENFREEMAP = "https://tiles.openfreemap.org/planet/20260906_0
 private const val SOURCE_MAX_ZOOM = 14
 
 /**
- * How far past [SOURCE_MAX_ZOOM] the camera goes. Past it the grid lays the deepest tiles out
- * bigger rather than fetching more, so four levels is a 16x blow-up of z14 and a blur beyond.
+ * How far past [SOURCE_MAX_ZOOM] the camera goes. Past it the grid keeps dividing and each cell
+ * draws its own part of the z14 tile over it, so roads stay sharp; the source has no more detail
+ * to give, so four levels is as far as it is worth going.
  */
 private const val OVERZOOM_LEVELS = 4
 

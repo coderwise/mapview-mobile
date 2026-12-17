@@ -20,9 +20,13 @@ import kotlinx.coroutines.awaitCancellation
  * prefetching of its own.
  *
  * Nor is there any cropping. A cell with no tile of its own draws the nearest filled ancestor
- * magnified — [shown] gives the tile and the fraction of it to draw — and a source that stops
- * short of [zoomRange]'s end simply lays its deepest level out bigger: over-zoom is the grid's
- * doing, not an image operation.
+ * magnified — [shown] gives the tile and the fraction of it to draw.
+ *
+ * A source that stops short of [zoomRange]'s end says where with [sourceMaxZoom]. The grid keeps
+ * dividing past it, nothing deeper is fetched, and each cell draws its own part of the deepest tile
+ * over it, the way a cell waiting for its tile draws its part of an ancestor. A vector tile drawn
+ * that way stays sharp at any zoom, and each cell is the size of any other. [shown] looks five
+ * levels up, so [zoomRange] should end no more than five past [sourceMaxZoom].
  *
  * The tiles live as long as [scope] does. Hand it a view model's, and they survive the rotation
  * that would otherwise throw away several screens of them and refetch the one on screen.
@@ -31,9 +35,10 @@ fun <T> tileState(
     scope: CoroutineScope,
     zoomRange: IntRange = DEFAULT_ZOOM_RANGE,
     capacity: Int = DEFAULT_CAPACITY,
+    sourceMaxZoom: Int = zoomRange.last,
     load: suspend (TileKey) -> T?
 ): MapState<T> = MapState<T>(zoomRange = zoomRange).also { state ->
-    TileQueue(scope, state, capacity = capacity, fetch = load)
+    TileQueue(scope, state, capacity = capacity, sourceMaxZoom = sourceMaxZoom, fetch = load)
 }
 
 /**
@@ -49,14 +54,15 @@ fun <T> rememberTileState(
     key: Any? = Unit,
     zoomRange: IntRange = DEFAULT_ZOOM_RANGE,
     capacity: Int = DEFAULT_CAPACITY,
+    sourceMaxZoom: Int = zoomRange.last,
     load: suspend (TileKey) -> T?
 ): MapState<T> {
     // Read when a tile is fetched, not when the slots are made: a screen that hands a fresh lambda
     // down on every recomposition would otherwise start again with it.
     val loader = rememberUpdatedState(load)
-    val state = remember(key, zoomRange, capacity) { MapState<T>(zoomRange = zoomRange) }
+    val state = remember(key, zoomRange, capacity, sourceMaxZoom) { MapState<T>(zoomRange = zoomRange) }
     LaunchedEffect(state) {
-        TileQueue(this, state, capacity = capacity) { loader.value(it) }
+        TileQueue(this, state, capacity = capacity, sourceMaxZoom = sourceMaxZoom) { loader.value(it) }
         awaitCancellation()
     }
     return state
