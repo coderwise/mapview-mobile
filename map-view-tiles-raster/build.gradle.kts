@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.kotlin.multiplatform.library)
@@ -28,7 +30,10 @@ kotlin {
         browser()
         binaries.executable()
     }
-    jvm("desktop")
+    jvm("desktop") {
+        // Bytecode for Java 17, whatever JDK builds this: a desktop app on 17 or 21 must be able to load it.
+        compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+    }
 
     sourceSets {
         commonMain.dependencies {
