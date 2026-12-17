@@ -346,18 +346,23 @@ private fun rememberTileBitmap(
             val scale = minOf(1f, MAX_RASTER_PX / maxOf(size.width, size.height).toFloat())
             val width = (size.width * scale).roundToInt().coerceAtLeast(1)
             val height = (size.height * scale).roundToInt().coerceAtLeast(1)
-            if (render.raster?.fits(src, zoom, magnified, width, height) == true) return@collectLatest
-            // A slot that changes size is being zoomed, every frame, and a bitmap is drawn scaled to
-            // the slot meanwhile: wait for the size to hold still before rasterising again, so a
-            // pinch does not start a render per frame that the next frame cancels.
-            if (render.raster?.src == src) delay(RESIZE_SETTLE_MS.milliseconds)
-            // One draw per tile at a time: a Compose `Path` builds its Skia path the first time it is drawn,
-            // and two threads doing that to the same one (a re-render started while the last is still
-            // running, as a zoom change does) close it under each other. A job that is still waiting
-            // when its inputs change is cancelled before it ever draws.
-            bitmap.value = render.rasterLock.withLock {
-                withContext(dispatcher) {
-                    ImageBitmap(width, height).also { image ->
+            while (true) {
+                if (render.raster?.fits(src, zoom, magnified, width, height) == true) return@collectLatest
+                // A slot that changes size is being zoomed, every frame, and a bitmap is drawn scaled to
+                // the slot meanwhile: wait for the size to hold still before rasterising again, so a
+                // pinch does not start a render per frame that the next frame cancels.
+                val settled = render.raster?.src == src
+                if (settled) delay(RESIZE_SETTLE_MS.milliseconds)
+                // One draw per tile at a time: a Compose `Path` builds its Skia path the first time it is
+                // drawn, and two threads doing that to the same one (a re-render started while the last is
+                // still running, as a zoom change does) close it under each other. A job that is still
+                // waiting when its inputs change is cancelled before it ever draws.
+                val drew = render.rasterLock.withLock {
+                    // A bitmap for this crop landed while this job waited for the lock, most often the
+                    // render this slot started at its previous size: go round, so it settles first.
+                    if (!settled && render.raster?.src == src) return@withLock false
+                    withContext(dispatcher) {
+                        val image = ImageBitmap(width, height)
                         // The density scales with the bitmap, so widths in dp come out in proportion.
                         CanvasDrawScope().draw(
                             Density(density.density * scale, density.fontScale),
@@ -367,9 +372,17 @@ private fun rememberTileBitmap(
                         ) {
                             drawRenderTile(render, background, zoom, src, magnified)
                         }
+                        // Kept even if the slot has changed size since the draw began, as it does on
+                        // every frame of a zoom: a draw cannot be stopped once it has started, and a
+                        // bitmap a few pixels off is drawn scaled until the size settles. Handed over
+                        // here rather than on return, which a cancelled job never reaches.
+                        render.raster = TileRaster(src, zoom, magnified, image)
+                        bitmap.value = image
                     }
+                    true
                 }
-            }.also { render.raster = TileRaster(src, zoom, magnified, it) }
+                if (drew) return@collectLatest
+            }
         }
     }
     return bitmap
