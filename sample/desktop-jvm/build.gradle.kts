@@ -6,6 +6,8 @@ plugins {
 
 dependencies {
     implementation(project(":sample:common"))
+    // For the raster dispatcher the desktop app provides around the gallery.
+    implementation(project(":map-view-tiles-vector"))
     implementation(compose.desktop.currentOs)
 }
 
