@@ -112,7 +112,7 @@ fun VectorSlot(
     alpha: Float = 1f,
     cache: () -> Boolean = Cached,
     magnification: () -> Float = Unmagnified,
-    rasterize: Boolean = false,
+    rasterize: Boolean = true,
     ground: Any? = null
 ) = VectorSlot(tile.render, tile.background, src, zoom, modifier, alpha, cache, magnification, rasterize, ground)
 
@@ -169,7 +169,7 @@ fun VectorSlot(
     alpha: Float = 1f,
     cache: () -> Boolean = Cached,
     magnification: () -> Float = Unmagnified,
-    rasterize: Boolean = false,
+    rasterize: Boolean = true,
     ground: Any? = null
 ) {
     val tracer = LocalVectorSlotTracer.current
