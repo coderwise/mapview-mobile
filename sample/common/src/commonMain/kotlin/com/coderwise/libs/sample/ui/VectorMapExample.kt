@@ -66,7 +66,6 @@ import com.coderwise.libs.mapview.rememberMapCameraState
 import com.coderwise.libs.mapview.tiles.rememberTileState
 import com.coderwise.libs.mapview.tiles.shown
 import com.coderwise.libs.mapview.tiles.vector.MapFeature
-import com.coderwise.libs.mapview.tiles.vector.RasterizeByDefault
 import com.coderwise.libs.mapview.tiles.vector.VectorLabels
 import com.coderwise.libs.mapview.tiles.vector.LocalVectorSlotTracer
 import com.coderwise.libs.mapview.tiles.vector.VectorSlot
@@ -150,7 +149,7 @@ private fun VectorMapContent(
 ) {
     var devTools by remember { mutableStateOf(false) }
     var recordFrames by remember { mutableStateOf(false) }
-    var bitmapTiles by remember { mutableStateOf(RasterizeByDefault) }
+    var bitmapTiles by remember { mutableStateOf(true) }
     val frameStats = rememberFrameStats("vector-map")
     val slotTracer = remember { CountingSlotTracer() }
     var found by remember { mutableStateOf<List<MapFeature>?>(null) }
@@ -225,7 +224,7 @@ private fun VectorMapContent(
             // Tucked behind one chip so the screen stays clean for a screenshot or a recording.
             MapChip(
                 selected = devTools,
-                onClick = { devTools = !devTools; if (!devTools) { recordFrames = false; bitmapTiles = RasterizeByDefault } },
+                onClick = { devTools = !devTools; if (!devTools) { recordFrames = false; bitmapTiles = true } },
                 label = { Text("Dev") }
             )
             if (devTools) {
