@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.coderwise.libs.mapview.LatLon
@@ -65,6 +66,7 @@ import com.coderwise.libs.mapview.onTileGrid
 import com.coderwise.libs.mapview.rememberMapCameraState
 import com.coderwise.libs.mapview.tiles.rememberTileState
 import com.coderwise.libs.mapview.tiles.shown
+import com.coderwise.libs.mapview.tiles.standIn
 import com.coderwise.libs.mapview.tiles.vector.MapFeature
 import com.coderwise.libs.mapview.tiles.vector.VectorLabels
 import com.coderwise.libs.mapview.tiles.vector.LocalVectorSlotTracer
@@ -175,11 +177,16 @@ private fun VectorMapContent(
             MapView(camera, Modifier.fillMaxSize()) {
                 layer(tiles) { key ->
                     tiles.shown(key)?.let {
+                        // A tile that has arrived is not drawn until its bitmap is: its parent's picture
+                        // stands in meanwhile.
+                        val back = tiles.standIn(key)
                         VectorSlot(
                             it.content, it.src, viewZoom,
                             magnification = LocalTileMagnification.current,
                             rasterize = bitmapTiles,
-                            ground = key
+                            ground = key,
+                            standIn = back?.content,
+                            standInSrc = back?.src ?: Rect(0f, 0f, 1f, 1f)
                         )
                     }
                 }
