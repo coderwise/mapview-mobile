@@ -33,6 +33,7 @@ import com.coderwise.libs.mapview.tiles.vector.mvt.GeometryType
 import com.coderwise.libs.mapview.tiles.vector.mvt.MvtFeature
 import com.coderwise.libs.mapview.tiles.vector.mvt.MvtLayer
 import com.coderwise.libs.mapview.tiles.vector.mvt.decodeMvt
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -274,12 +275,18 @@ private const val RESIZE_SETTLE_MS = 120L
 private const val MAX_RASTER_PX = 1024f
 
 /**
- * Where tiles are rasterised, [RasterParallelism] at a time. A fast pan brings a screenful of tiles
- * into view at once, and unbounded that is every core the device has, the one the UI thread needs
- * included. A tile whose slot has left the screen by the time its turn comes is cancelled before it
- * draws.
+ * Where the slots under it rasterise their tiles, for `rasterize`. The default runs two tiles at a
+ * time on [Dispatchers.Default]: a fast pan brings a screenful of tiles into view at once, and
+ * unbounded that is every core the device has, the one the UI thread needs included. A tile whose
+ * slot has left the screen by the time its turn comes is cancelled before it draws.
+ *
+ * Provide another around the map to change how many tiles are drawn at once, for example more on a
+ * desktop with cores to spare: `Dispatchers.Default.limitedParallelism(4)`. On the web
+ * `Dispatchers.Default` is the UI thread, so a limit there changes nothing.
  */
-private val RasterDispatcher = Dispatchers.Default.limitedParallelism(RasterParallelism)
+val LocalVectorRasterDispatcher = staticCompositionLocalOf<CoroutineDispatcher> { DefaultRasterDispatcher }
+
+private val DefaultRasterDispatcher = Dispatchers.Default.limitedParallelism(2)
 
 private val NoBitmap: State<ImageBitmap?> = mutableStateOf(null)
 
@@ -300,6 +307,7 @@ private fun rememberTileBitmap(
     magnification: () -> Float
 ): State<ImageBitmap?> {
     val density = LocalDensity.current
+    val dispatcher = LocalVectorRasterDispatcher.current
     val direction = LocalLayoutDirection.current
     // Keyed on [ground], the place on the map this slot is showing. The grid hands a slot a different
     // tile as the window moves, and the last bitmap is that of the tile it had; but a slot is also
@@ -307,7 +315,7 @@ private fun rememberTileBitmap(
     // kept across that never blanks the arrival. A caller that does not say what the ground is gets
     // the careful answer, that a different tile is a different ground.
     val bitmap = remember(ground) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(render, background, zoom, src, size, density, direction) {
+    LaunchedEffect(render, background, zoom, src, size, density, direction, dispatcher) {
         if (size.width <= 0 || size.height <= 0) return@LaunchedEffect
         snapshotFlow(magnification).collectLatest { magnified ->
             // Already drawn like this, by this slot or another: nothing to do.
@@ -328,7 +336,7 @@ private fun rememberTileBitmap(
             // running, as a zoom change does) close it under each other. A job that is still waiting
             // when its inputs change is cancelled before it ever draws.
             bitmap.value = render.rasterLock.withLock {
-                withContext(RasterDispatcher) {
+                withContext(dispatcher) {
                     ImageBitmap(width, height).also { image ->
                         // The density scales with the bitmap, so widths in dp come out in proportion.
                         CanvasDrawScope().draw(

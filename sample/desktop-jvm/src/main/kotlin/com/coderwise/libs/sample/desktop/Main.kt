@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,7 +26,9 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberDialogState
 import androidx.compose.ui.window.rememberWindowState
+import com.coderwise.libs.mapview.tiles.vector.LocalVectorRasterDispatcher
 import com.coderwise.libs.sample.ui.SampleApp
+import kotlinx.coroutines.Dispatchers
 import java.awt.Desktop
 import java.awt.Taskbar
 import javax.imageio.ImageIO
@@ -69,7 +72,9 @@ fun main() {
             icon = painter,
             state = rememberWindowState(size = DpSize(1000.dp, 750.dp))
         ) {
-            SampleApp()
+            CompositionLocalProvider(LocalVectorRasterDispatcher provides RasterDispatcher) {
+                SampleApp()
+            }
         }
 
         if (showAbout) {
@@ -99,3 +104,10 @@ fun main() {
         }
     }
 }
+
+/**
+ * Vector tiles rasterised on half the cores, between two and six, rather than the library's two:
+ * a desktop has cores to spare, and the rest are left to the UI thread, Skia and tile decoding.
+ */
+private val RasterDispatcher =
+    Dispatchers.Default.limitedParallelism((Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 6))
