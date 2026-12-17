@@ -203,7 +203,15 @@ private suspend fun runScript(
     }
 }
 
-/** The same pan every time, so two platforms (or two builds) can be compared. */
+/**
+ * The same pan every time, so two platforms (or two builds) can be compared: east for half the
+ * script and back west for the other half.
+ *
+ * Out and back so the ground fits the sample's tile cache (64 decoded tiles). A pan straight east
+ * for the whole script crossed more tiles than that, so by the recorded pass the first ones had
+ * been evicted and decoded again, and 14% of its draws were tiles with no bitmap yet. That measured
+ * the cache, not the drawing.
+ */
 suspend fun runPanScript(
     camera: MapCameraState,
     stats: FrameStats,
@@ -211,7 +219,8 @@ suspend fun runPanScript(
     zoom: Float = 14f,
     degreesPerSecond: Double = SCRIPT_DEGREES_PER_SECOND
 ) = runScript("pan", camera, stats, start, zoom, SCRIPT_SECONDS, FrameStats.PAN) { t ->
-    camera.moveTo(LatLon(start.lat + 0.004 * sin(t * 0.6), start.lon + degreesPerSecond * t), zoom)
+    val east = if (t < SCRIPT_SECONDS / 2) t else SCRIPT_SECONDS - t
+    camera.moveTo(LatLon(start.lat + 0.004 * sin(t * 0.6), start.lon + degreesPerSecond * east), zoom)
 }
 
 /** Two levels in and back over four seconds, around [start]: a zoom is where every tile changes size. */
