@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.sync.withLock
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
@@ -113,8 +114,13 @@ fun VectorSlot(
     cache: () -> Boolean = Cached,
     magnification: () -> Float = Unmagnified,
     rasterize: Boolean = true,
-    ground: Any? = null
-) = VectorSlot(tile.render, tile.background, src, zoom, modifier, alpha, cache, magnification, rasterize, ground)
+    ground: Any? = null,
+    standIn: VectorTile? = null,
+    standInSrc: Rect = Rect(0f, 0f, 1f, 1f)
+) = VectorSlot(
+    tile.render, tile.background, src, zoom, modifier, alpha, cache, magnification, rasterize, ground,
+    standIn?.render, standInSrc
+)
 
 /**
  * The same, for a caller holding its own decoded tile: everything here needs is the paths and the
@@ -170,7 +176,9 @@ fun VectorSlot(
     cache: () -> Boolean = Cached,
     magnification: () -> Float = Unmagnified,
     rasterize: Boolean = true,
-    ground: Any? = null
+    ground: Any? = null,
+    standIn: RenderTile? = null,
+    standInSrc: Rect = Rect(0f, 0f, 1f, 1f)
 ) {
     val tracer = LocalVectorSlotTracer.current
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -206,23 +214,18 @@ fun VectorSlot(
                             }
                             raster != null && raster.src.holds(src) -> {
                                 tracer?.onDraw("crop", slotW, slotH, raster.image.width, raster.image.height, zoom, src)
-                                val w = raster.image.width
-                                val h = raster.image.height
-                                val left = ((src.left - raster.src.left) / raster.src.width * w).roundToInt()
-                                val top = ((src.top - raster.src.top) / raster.src.height * h).roundToInt()
-                                drawImage(
-                                    raster.image,
-                                    srcOffset = IntOffset(left, top),
-                                    srcSize = IntSize(
-                                        (src.width / raster.src.width * w).roundToInt().coerceAtLeast(1),
-                                        (src.height / raster.src.height * h).roundToInt().coerceAtLeast(1)
-                                    ),
-                                    dstSize = IntSize(slotW, slotH)
-                                )
+                                drawCrop(raster, src, slotW, slotH)
                             }
                             held != null -> {
                                 tracer?.onDraw("held", slotW, slotH, held.width, held.height, zoom, src)
                                 drawImage(held, dstSize = IntSize(slotW, slotH))
+                            }
+                            // Nothing for this tile yet, but its ancestor was drawn: that, magnified, is a
+                            // blurry map instead of a hole, until this tile's bitmap lands.
+                            standIn?.raster?.let { it.src.holds(standInSrc) } == true -> {
+                                val back = standIn.raster!!
+                                tracer?.onDraw("standin", slotW, slotH, back.image.width, back.image.height, zoom, src)
+                                drawCrop(back, standInSrc, slotW, slotH)
                             }
                             // Nothing rasterised yet for this ground: the land colour, which is cheap. Drawing
                             // the paths here instead is what rasterize exists to avoid — every tile a fast
@@ -265,6 +268,23 @@ fun interface VectorSlotTracer {
 
 /** The [VectorSlotTracer] the slots under it report to, or `null` for none, which is the default. */
 val LocalVectorSlotTracer = staticCompositionLocalOf<VectorSlotTracer?> { null }
+
+/** The part [src] of the tile that [raster] holds, scaled to a slot of [slotW] by [slotH]. */
+private fun DrawScope.drawCrop(raster: TileRaster, src: Rect, slotW: Int, slotH: Int) {
+    val w = raster.image.width
+    val h = raster.image.height
+    val left = ((src.left - raster.src.left) / raster.src.width * w).roundToInt()
+    val top = ((src.top - raster.src.top) / raster.src.height * h).roundToInt()
+    drawImage(
+        raster.image,
+        srcOffset = IntOffset(left, top),
+        srcSize = IntSize(
+            (src.width / raster.src.width * w).roundToInt().coerceAtLeast(1),
+            (src.height / raster.src.height * h).roundToInt().coerceAtLeast(1)
+        ),
+        dstSize = IntSize(slotW, slotH)
+    )
+}
 
 private fun Rect.holds(other: Rect) =
     other.left >= left && other.top >= top && other.right <= right && other.bottom <= bottom
