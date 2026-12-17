@@ -48,9 +48,12 @@ import com.coderwise.libs.sample.controls.ScaleBar
 import com.coderwise.libs.sample.controls.ZoomButtons
 import com.coderwise.libs.sample.controls.turnTo
 import com.coderwise.libs.sample.perf.CountingSlotTracer
+import com.coderwise.libs.sample.perf.FrameStats
 import com.coderwise.libs.sample.perf.RecordFrames
 import com.coderwise.libs.sample.perf.rememberFrameStats
 import com.coderwise.libs.sample.perf.runPanScript
+import com.coderwise.libs.sample.perf.runRestScript
+import com.coderwise.libs.sample.perf.runZoomScript
 import com.coderwise.libs.mapview.geojson.Feature
 import com.coderwise.libs.mapview.geojson.FeatureCollection
 import com.coderwise.libs.mapview.geojson.GeoJson
@@ -146,7 +149,7 @@ private fun VectorMapContent(
 ) {
     var devTools by remember { mutableStateOf(false) }
     var recordFrames by remember { mutableStateOf(false) }
-    var bitmapTiles by remember { mutableStateOf(false) }
+    var bitmapTiles by remember { mutableStateOf(true) }
     val frameStats = rememberFrameStats("vector-map")
     val slotTracer = remember { CountingSlotTracer() }
     var found by remember { mutableStateOf<List<MapFeature>?>(null) }
@@ -167,8 +170,8 @@ private fun VectorMapContent(
             scope.launch { found = identify(at.pressOn(camera.zoom)) }
         }
     ) {
-        // The slots report how each drew while Bitmap tiles is on, to stdout, a line per 60 draws.
-        CompositionLocalProvider(LocalVectorSlotTracer provides if (bitmapTiles) slotTracer else null) {
+        // The slots report how each drew while Dev and Bitmap tiles are on, to stdout, a line per 60 draws.
+        CompositionLocalProvider(LocalVectorSlotTracer provides if (devTools && bitmapTiles) slotTracer else null) {
             MapView(camera, Modifier.fillMaxSize()) {
                 layer(tiles) { key ->
                     tiles.shown(key)?.let {
@@ -221,7 +224,7 @@ private fun VectorMapContent(
             // Tucked behind one chip so the screen stays clean for a screenshot or a recording.
             MapChip(
                 selected = devTools,
-                onClick = { devTools = !devTools; if (!devTools) { recordFrames = false; bitmapTiles = false } },
+                onClick = { devTools = !devTools; if (!devTools) { recordFrames = false; bitmapTiles = true } },
                 label = { Text("Dev") }
             )
             if (devTools) {
@@ -243,13 +246,26 @@ private fun VectorMapContent(
                     onClick = { scope.launch { runPanScript(camera, frameStats) } },
                     label = { Text("Run pan script") }
                 )
+                MapChip(
+                    selected = frameStats.scripted,
+                    onClick = { scope.launch { runZoomScript(camera, frameStats) } },
+                    label = { Text("Run zoom script") }
+                )
+                MapChip(
+                    selected = frameStats.scripted,
+                    onClick = { scope.launch { runRestScript(camera, frameStats) } },
+                    label = { Text("Run rest script") }
+                )
             }
         }
         RecordFrames(camera, frameStats, recordFrames)
         if (recordFrames) {
-            frameStats.summary?.let { s ->
+            val lines = FrameStats.kinds.mapNotNull { kind ->
+                frameStats.summaries[kind]?.let { "$kind  $it" }
+            }
+            if (lines.isNotEmpty()) {
                 Text(
-                    s.toString(),
+                    lines.joinToString("\n"),
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier
                         // Below the chip row, at the start: the top end holds the north button.

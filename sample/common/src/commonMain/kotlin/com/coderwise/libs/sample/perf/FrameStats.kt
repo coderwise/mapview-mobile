@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -13,6 +14,8 @@ import com.coderwise.libs.mapview.LatLon
 import com.coderwise.libs.mapview.MapCameraState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 
 /** Frame intervals longer than this are not a janky frame but a gap (a pause, a stalled app). */
@@ -48,28 +51,40 @@ private fun Double.fmt(): String = (kotlin.math.round(this * 10) / 10).toString(
  */
 @Stable
 class FrameStats(private val label: String) {
-    private val deltas = ArrayList<Double>()
+    private val deltas = HashMap<String, ArrayList<Double>>()
 
-    /** The summary of everything since the last [reset], or null before the first frame. */
-    var summary by mutableStateOf<FrameSummary?>(null)
-        private set
+    /**
+     * The summary of everything since the last [reset], by what the camera was doing in the frame:
+     * [PAN] (it moved or turned), [ZOOM] (its zoom changed) or [REST] (nothing changed, yet a frame
+     * was asked for). Kept apart because the three cost differently: a zoom resizes every tile.
+     */
+    val summaries = mutableStateMapOf<String, FrameSummary>()
 
     /** A [runPanScript] pass is moving the camera, which counts as the map being in use. */
     var scripted by mutableStateOf(false)
         internal set
 
-    internal fun add(ms: Double) {
-        deltas += ms
+    internal fun add(kind: String, ms: Double) {
+        deltas.getOrPut(kind) { ArrayList() } += ms
     }
 
     internal fun publish(print: Boolean) {
-        summary = summarize(deltas)
-        if (print) summary?.let { println("[frame-stats] $label $it") }
+        for ((kind, values) in deltas) {
+            val summary = summarize(values) ?: continue
+            summaries[kind] = summary
+            if (print) println("[frame-stats] $label $kind $summary")
+        }
     }
 
-    fun reset() {
-        deltas.clear()
-        summary = null
+    /** Forgets one kind (a script about to record it), or all of them. */
+    fun reset(kind: String? = null) {
+        if (kind == null) {
+            deltas.clear()
+            summaries.clear()
+        } else {
+            deltas.remove(kind)
+            summaries.remove(kind)
+        }
     }
 
     private fun summarize(values: List<Double>): FrameSummary? {
@@ -84,6 +99,13 @@ class FrameStats(private val label: String) {
             worst = sorted.last(),
             jankyPercent = sorted.count { it > JANK_MS } * 100.0 / sorted.size
         )
+    }
+
+    companion object {
+        const val PAN = "pan"
+        const val ZOOM = "zoom"
+        const val REST = "rest"
+        val kinds = listOf(PAN, ZOOM, REST)
     }
 }
 
@@ -103,15 +125,27 @@ fun RecordFrames(camera: MapCameraState, stats: FrameStats, enabled: Boolean) {
             }
             var previous = -1L
             var sinceStats = 0
+            var lastZoom = camera.zoom
+            var lastCenter = camera.center
+            var lastBearing = camera.bearing
             while (true) {
                 val now = androidx.compose.runtime.withFrameNanos { it }
                 if (previous >= 0) {
                     val ms = (now - previous) / 1_000_000.0
-                    if (ms < GAP_MS) stats.add(ms)
+                    // What the camera did since the last frame says which gesture this frame belongs to.
+                    val kind = when {
+                        camera.zoom != lastZoom -> FrameStats.ZOOM
+                        camera.center != lastCenter || camera.bearing != lastBearing -> FrameStats.PAN
+                        else -> FrameStats.REST
+                    }
+                    if (ms < GAP_MS) stats.add(kind, ms)
                     // The card follows the pan a few times a second, not on every frame.
                     if (++sinceStats % 15 == 0) stats.publish(print = false)
                 }
                 previous = now
+                lastZoom = camera.zoom
+                lastCenter = camera.center
+                lastBearing = camera.bearing
             }
         }
     }
@@ -119,52 +153,84 @@ fun RecordFrames(camera: MapCameraState, stats: FrameStats, enabled: Boolean) {
 
 private const val SCRIPT_SECONDS = 10.0
 
+/** The zoom and rest scripts are shorter: a zoom is two levels in and back, so four seconds is enough. */
+private const val SHORT_SCRIPT_SECONDS = 4.0
+
 /** About one z14 tile (0.022 degrees of longitude) every half second. */
 private const val SCRIPT_DEGREES_PER_SECOND = 0.044
 
 /**
- * The same pan every time, so two platforms (or two builds) can be compared: a warm-up pass that
- * fills the tile cache and decodes what it passes over, then a recorded pass over the same ground.
- * The camera is moved by elapsed frame time, not per frame, so a slow platform covers the same
- * ground and has to draw the same tiles, just in fewer frames.
+ * The shared shape of a script: a warm-up pass that fills the tile cache and decodes what it passes
+ * over, then a recorded pass over the same ground. The camera is moved by elapsed frame time, not
+ * per frame, so a slow platform covers the same ground and has to draw the same tiles, just in
+ * fewer frames. [move] is called every frame with the seconds elapsed.
  *
  * Prints one `[frame-stats]` line when the recorded pass ends. [stats] is reset first.
  */
+private suspend fun runScript(
+    name: String,
+    camera: MapCameraState,
+    stats: FrameStats,
+    start: LatLon,
+    zoom: Float,
+    seconds: Double,
+    kind: String,
+    move: (t: Double) -> Unit
+) {
+    suspend fun pass(record: Boolean) {
+        camera.moveTo(start, zoom)
+        if (record) {
+            stats.reset(kind)
+            stats.scripted = true
+        }
+        val t0 = withFrameNanos { it }
+        while (true) {
+            val t = (withFrameNanos { it } - t0) / 1e9
+            if (t >= seconds) break
+            move(t)
+        }
+        stats.scripted = false
+    }
+    try {
+        println("[frame-stats] $name script: warm-up")
+        pass(record = false)
+        // Let the last tiles land before the pass that counts.
+        delay(1500)
+        println("[frame-stats] $name script: recording")
+        pass(record = true)
+    } finally {
+        stats.scripted = false
+    }
+}
+
+/** The same pan every time, so two platforms (or two builds) can be compared. */
 suspend fun runPanScript(
     camera: MapCameraState,
     stats: FrameStats,
     start: LatLon = LatLon(51.5074, -0.1278),
     zoom: Float = 14f,
     degreesPerSecond: Double = SCRIPT_DEGREES_PER_SECOND
-) {
-    suspend fun pass(record: Boolean) {
-        camera.moveTo(start, zoom)
-        if (record) {
-            stats.reset()
-            stats.scripted = true
-        }
-        val t0 = withFrameNanos { it }
-        while (true) {
-            val t = (withFrameNanos { it } - t0) / 1e9
-            if (t >= SCRIPT_SECONDS) break
-            camera.moveTo(
-                LatLon(start.lat + 0.004 * sin(t * 0.6), start.lon + degreesPerSecond * t),
-                zoom
-            )
-        }
-        stats.scripted = false
-    }
-    try {
-        println("[frame-stats] pan script: warm-up")
-        pass(record = false)
-        // Let the last tiles land before the pass that counts.
-        delay(1500)
-        println("[frame-stats] pan script: recording")
-        pass(record = true)
-    } finally {
-        stats.scripted = false
-    }
+) = runScript("pan", camera, stats, start, zoom, SCRIPT_SECONDS, FrameStats.PAN) { t ->
+    camera.moveTo(LatLon(start.lat + 0.004 * sin(t * 0.6), start.lon + degreesPerSecond * t), zoom)
 }
+
+/** Two levels in and back over four seconds, around [start]: a zoom is where every tile changes size. */
+suspend fun runZoomScript(
+    camera: MapCameraState,
+    stats: FrameStats,
+    start: LatLon = LatLon(51.5074, -0.1278),
+    zoom: Float = 12f
+) = runScript("zoom", camera, stats, start, zoom, SHORT_SCRIPT_SECONDS, FrameStats.ZOOM) { t ->
+    camera.moveTo(start, zoom + (1 - cos(2 * PI * t / SHORT_SCRIPT_SECONDS)).toFloat())
+}
+
+/** Nothing moves, but a frame is requested anyway: what a tile costs when it is only drawn again. */
+suspend fun runRestScript(
+    camera: MapCameraState,
+    stats: FrameStats,
+    start: LatLon = LatLon(51.5074, -0.1278),
+    zoom: Float = 14f
+) = runScript("rest", camera, stats, start, zoom, SHORT_SCRIPT_SECONDS, FrameStats.REST) { }
 
 /** A [FrameStats] for the life of the composition. */
 @Composable
