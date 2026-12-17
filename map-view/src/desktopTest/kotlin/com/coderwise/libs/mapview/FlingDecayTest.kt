@@ -1,6 +1,7 @@
 package com.coderwise.libs.mapview
 
-import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.animation.core.DecayAnimation
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.ui.geometry.Offset
 import kotlinx.coroutines.runBlocking
@@ -30,7 +31,7 @@ class FlingDecayTest {
     private fun steps(throwing: Offset): List<Offset> {
         val out = mutableListOf<Offset>()
         runBlocking(SixtyHz()) {
-            flingBy(throwing, exponentialDecay(frictionMultiplier = 0.45f, absVelocityThreshold = 60f)) { dx, dy ->
+            flingBy(throwing, flingDecay()) { dx, dy ->
                 out += Offset(dx, dy)
             }
         }
@@ -56,9 +57,12 @@ class FlingDecayTest {
     }
 
     @Test
-    fun `a throw along an axis still travels the same distance`() {
-        val total = steps(Offset(0f, 2000f)).fold(Offset.Zero) { a, b -> a + b }
-        assertEquals(0f, total.x, 1e-3f)
-        assertTrue(total.y > 0f)
+    fun `a throw travels as far as the decay says, however it is aimed`() {
+        for (throwing in listOf(Offset(0f, 2000f), Offset(-2500f, -120f), Offset(900f, 900f))) {
+            val total = steps(throwing).fold(Offset.Zero) { a, b -> a + b }
+            val speed = throwing.getDistance()
+            val want = DecayAnimation(flingDecay(), Float.VectorConverter, 0f, speed).targetValue
+            assertEquals(want, hypot(total.x, total.y), 0.5f, "throw $throwing")
+        }
     }
 }

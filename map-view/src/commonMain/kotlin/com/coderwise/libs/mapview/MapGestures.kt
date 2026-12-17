@@ -57,9 +57,7 @@ fun Modifier.mapGestures(
     onTap: ((LatLon) -> Unit)? = null
 ): Modifier {
     val scope = rememberCoroutineScope()
-    // Android's scroll-fling spline stops a map dead — a 2000 px/s flick coasted a third of a
-    // screen. Maps want low friction: you throw the world and it drifts.
-    val decay = remember { exponentialDecay<Float>(frictionMultiplier = 0.45f, absVelocityThreshold = 60f) }
+    val decay = remember { flingDecay() }
     var fling by remember { mutableStateOf<Job?>(null) }
 
     return pointerInput(camera, rotatable) {
@@ -174,6 +172,13 @@ private const val TURN_SLOP_DEGREES = 20f
 
 internal const val MIN_FLING_DP = 20f
 internal const val MAX_FLING_DP = 3_000f
+
+/**
+ * How a throw slows down. Android's scroll-fling spline stops a map dead, a 2000 px/s flick coasted
+ * a third of a screen, so this has low friction: you throw the world and it drifts.
+ */
+internal fun flingDecay(): DecayAnimationSpec<Float> =
+    exponentialDecay(frictionMultiplier = 0.45f, absVelocityThreshold = 60f)
 
 /**
  * Coasts a throw to rest, calling [onStep] with how far to pan on each frame.
