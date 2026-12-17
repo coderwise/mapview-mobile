@@ -464,7 +464,7 @@ private fun waterBodyLabels(layers: List<MvtLayer>, size: Float): List<Label> = 
  */
 private fun rankedLabels(layers: List<MvtLayer>, style: VectorStyle): List<Label> {
     val ranked = ArrayList<Pair<Int, Label>>()
-    for ((layerName, kind) in listOf(MOUNTAIN_PEAK to style.peakName, POI to style.poiName)) {
+    for ([layerName, kind] in listOf(MOUNTAIN_PEAK to style.peakName, POI to style.poiName)) {
         if (!kind.enabled) continue
         layers.filter { it.name == layerName }.forEach { layer ->
             layer.features.filter { it.type == GeometryType.POINT }.forEach { feature ->
@@ -512,7 +512,7 @@ private fun lineLabels(
         layer.features
             .filter { it.type == GeometryType.LINE && !it.name.isNullOrEmpty() }
             .groupBy { it.name!! }
-            .mapNotNull { (name, pieces) ->
+            .mapNotNull { [name, pieces] ->
                 val run = pieces.flatMap { it.geometry.parts() }.mapNotNull(::straightRun)
                     .maxByOrNull { it.length } ?: return@mapNotNull null
                 if (!fits(name, size, run.length / layer.extent)) return@mapNotNull null
