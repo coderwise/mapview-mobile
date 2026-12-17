@@ -111,7 +111,7 @@ fun VectorSlot(
     alpha: Float = 1f,
     cache: () -> Boolean = Cached,
     magnification: () -> Float = Unmagnified,
-    rasterize: Boolean = true,
+    rasterize: Boolean = RasterizeByDefault,
     ground: Any? = null
 ) = VectorSlot(tile.render, tile.background, src, zoom, modifier, alpha, cache, magnification, rasterize, ground)
 
@@ -168,7 +168,7 @@ fun VectorSlot(
     alpha: Float = 1f,
     cache: () -> Boolean = Cached,
     magnification: () -> Float = Unmagnified,
-    rasterize: Boolean = true,
+    rasterize: Boolean = RasterizeByDefault,
     ground: Any? = null
 ) {
     val tracer = LocalVectorSlotTracer.current
@@ -274,11 +274,12 @@ private const val RESIZE_SETTLE_MS = 120L
 private const val MAX_RASTER_PX = 1024f
 
 /**
- * Where tiles are rasterised, two at a time. A fast pan brings a screenful of tiles into view at
- * once, and unbounded that is every core the device has, the one the UI thread needs included. A
- * tile whose slot has left the screen by the time its turn comes is cancelled before it draws.
+ * Where tiles are rasterised, [RasterParallelism] at a time. A fast pan brings a screenful of tiles
+ * into view at once, and unbounded that is every core the device has, the one the UI thread needs
+ * included. A tile whose slot has left the screen by the time its turn comes is cancelled before it
+ * draws.
  */
-private val RasterDispatcher = Dispatchers.Default.limitedParallelism(2)
+private val RasterDispatcher = Dispatchers.Default.limitedParallelism(RasterParallelism)
 
 private val NoBitmap: State<ImageBitmap?> = mutableStateOf(null)
 
