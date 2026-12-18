@@ -55,6 +55,31 @@ done
 > Kotlin/Native targets), which bills GitHub Actions minutes at **10×**. Validate
 > locally with `publishToMavenLocal` first; publish deliberately.
 
+### Maven Central limits: no release until they are sorted
+
+**Status, 2026-12-18: map-view cannot be released.** Sonatype caps the `coderwise` namespace's
+publishing per month, across every coderwise repo (this one and libs.mobile share it). As of
+mid-December 2026:
+
+- **Files:** 1,000 a month. December usage was 1,216, over the limit.
+- **Releases:** 7 a month. 6 were used, all by map-view `0.5.0` (one per module).
+- **Reset:** 2027-01-01. A publish before then fails at the Central upload; re-running it does not
+  help.
+- **Lifting it:** only from Sonatype's side, through the limit-increase request in the Usage Center
+  banner at <https://central.sonatype.com/publishing/usage?org=coderwise>.
+
+What this costs a release: every module publishes one artifact per target, each about 25 files
+with signatures and checksums, so a lockstep release of all six modules is about 300 files and six
+of the month's seven releases. Kotlin 2.5's experimental archive format
+(`kotlin.publicationFormat=KOTLIN_ARCHIVE`) packs the klib targets into one `.kar.xz` per module;
+on `:map-view-core` it took the publication from 52 files to 19. It is not switched on here.
+
+Until a release goes out, apps that need what is on `main` (MapsOn, for one) build against
+`publishToMavenLocal` at `0.6.0-LOCAL`, and their commits that depend on it cannot be pushed:
+their CI would not find the version. Update this section when the limit is lifted.
+
+### Manual publish
+
 The same workflow also accepts a manual `workflow_dispatch` (module + version inputs).
 It needs these repo secrets (same values as the other coderwise repos —
 `com.coderwise` namespace is already verified): `MAVEN_CENTRAL_USERNAME`,
