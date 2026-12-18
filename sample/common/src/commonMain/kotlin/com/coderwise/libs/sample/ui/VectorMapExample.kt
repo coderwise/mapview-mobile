@@ -33,6 +33,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.coderwise.libs.mapview.LatLon
+import com.coderwise.libs.mapview.LocalTileAhead
 import com.coderwise.libs.mapview.LocalTileMagnification
 import com.coderwise.libs.mapview.MapCameraState
 import com.coderwise.libs.mapview.MapState
@@ -125,7 +126,9 @@ internal fun VectorMapExample() {
     val tiles = rememberTileState(
         zoomRange = 0..(SOURCE_MAX_ZOOM + OVERZOOM_LEVELS),
         capacity = 64,
-        sourceMaxZoom = SOURCE_MAX_ZOOM
+        sourceMaxZoom = SOURCE_MAX_ZOOM,
+        // A ring of tiles past the screen's edge, fetched and drawn ahead of a pan.
+        ahead = 1
     ) { key ->
         vectorTile(tileBytes, key, style)
     }
@@ -194,9 +197,10 @@ private fun VectorMapContent(
                     }
                 }
                 // Names in a layer of their own, over every tile: a name sits where its town is, which
-                // is as often as not across a seam.
+                // is as often as not across a seam. None for the ring of tiles drawn ahead off screen:
+                // laying their text out for every level a zoom crosses took frames from the map.
                 layer(tiles) { key ->
-                    tiles.shown(key)?.let {
+                    if (!LocalTileAhead.current) tiles.shown(key)?.let {
                         VectorLabels(
                             tile = it.content,
                             src = it.src,

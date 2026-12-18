@@ -90,7 +90,11 @@ class TileQueue<T>(
         // Past the source's last level, the tiles of that level under the window: a cell there
         // draws its part of one.
         val deeper = (window.z - sourceMaxZoom).coerceAtLeast(0)
-        val keys = if (deeper == 0) window.keys else window.keys.map { it.ancestor(deeper) }.distinct()
+        fun TileWindow.sourceKeys() = if (deeper == 0) keys else keys.map { it.ancestor(deeper) }.distinct()
+        val keys = window.sourceKeys()
+        // The ring the view draws ahead of a pan: wanted too, but after everything on screen.
+        val onScreen = keys.toSet()
+        val ahead = window.grown(state.ahead).sourceKeys().filter { it !in onScreen }
         val span = (1 shl deeper).toFloat()
         val centreX = (window.x.first + window.x.last + 1) / (2f * span) - 0.5f
         val centreY = (window.y.first + window.y.last + 1) / (2f * span) - 0.5f
@@ -100,15 +104,15 @@ class TileQueue<T>(
             // Whatever is on screen has just been shown. Panning back and forth over the same
             // ground then keeps that ground, instead of evicting the tiles that were fetched first
             // however recently they were looked at.
-            keys.forEach { key -> if (key in held) held[key] = ++shown }
+            (keys + ahead).forEach { key -> if (key in held) held[key] = ++shown }
             wanted.clear()
-            keys.forEach { key ->
-                if (worth(key)) {
-                    val dx = abs(key.x - centreX).let { minOf(it, count - it) }
-                    val dy = abs(key.y - centreY)
-                    wanted[key] = (dx * dx + dy * dy).toInt()
-                }
+            fun distance(key: TileKey): Int {
+                val dx = abs(key.x - centreX).let { minOf(it, count - it) }
+                val dy = abs(key.y - centreY)
+                return (dx * dx + dy * dy).toInt()
             }
+            keys.forEach { key -> if (worth(key)) wanted[key] = distance(key) }
+            ahead.forEach { key -> if (worth(key)) wanted[key] = AHEAD + distance(key) }
             soon.clear()
             // Past the source's last level a zoom either way lands on the tiles already wanted.
             if (deeper == 0) nextDoor(window).forEachIndexed { rank, key -> if (worth(key)) soon[key] = rank }
@@ -116,7 +120,7 @@ class TileQueue<T>(
             moved = TimeSource.Monotonic.markNow()
             lastZ = window.z
         }
-        evict(keys.toSet())
+        evict(onScreen + ahead)
 
         work.trySend(Unit)
     }
@@ -229,5 +233,8 @@ class TileQueue<T>(
 
         /** How long the map has to hold still before a tile nobody is looking at is worth a request. */
         val SETTLE = 250.milliseconds
+
+        /** Added to a distance from the centre to put a tile of the ring ahead after every one on screen. */
+        const val AHEAD = 1 shl 24
     }
 }

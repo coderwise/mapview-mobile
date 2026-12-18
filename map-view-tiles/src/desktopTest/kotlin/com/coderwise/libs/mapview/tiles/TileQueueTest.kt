@@ -306,4 +306,27 @@ class TileQueueTest {
         val deepest = synchronized(fetched) { fetched.maxOf { it.z } }
         assertEquals(6, deepest, "deepest level fetched")
     }
+
+    @Test
+    fun `the ring ahead is fetched, and only after everything on screen`() = runComposeUiTest {
+        val state = MapState<String>(ahead = 1)
+        val order = mutableListOf<TileKey>()
+        // One worker, so the order tiles are taken in is the order they are fetched in.
+        TileQueue(scope, state, workers = 1) { key ->
+            synchronized(order) { order += key }
+            "$key"
+        }
+        show(MapCameraState(zoom = 6f), state)
+
+        await("the window and the ring to fill") {
+            val ring = state.window.grown(1).keys
+            ring.isNotEmpty() && ring.all { state.peek(it) != null }
+        }
+        val onScreen = state.windowKeys().toSet()
+        val ring = state.window.grown(1).keys.filter { it !in onScreen }.toSet()
+        val fetched = synchronized(order) { order.toList() }
+        val lastOnScreen = fetched.indexOfLast { it in onScreen }
+        val firstAhead = fetched.indexOfFirst { it in ring }
+        assertTrue(ring.isNotEmpty() && firstAhead > lastOnScreen, "ring fetched before the screen: $fetched")
+    }
 }

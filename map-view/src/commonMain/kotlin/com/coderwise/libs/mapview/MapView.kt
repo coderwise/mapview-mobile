@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -202,14 +203,16 @@ fun MapView(
                         camera, plane.width.toFloat(), plane.height.toFloat(), density, declared.state
                     )
                     declared.state.window = window
-                    val body = held.plane(slot, declared.state, camera).body(window, declared.content)
+                    // What is composed: the window and the state's ring ahead of it, off screen.
+                    val drawn = window.grown(declared.state.ahead)
+                    val body = held.plane(slot, declared.state, camera).body(drawn, window, declared.content)
                     subcompose(slot, body)
                         .map { measurable ->
                             Placed(
                                 placeable = measurable.measure(Constraints.fixed(plane.width, plane.height)),
                                 left = (width - plane.width) / 2,
                                 top = (height - plane.height) / 2,
-                                window = window
+                                window = drawn
                             )
                         }
                 }
@@ -281,6 +284,7 @@ fun MapView(
 private fun TilePlane(
     camera: MapCameraState,
     window: TileWindow,
+    onScreen: TileWindow,
     content: @Composable (TileKey) -> Unit
 ) {
     val cells = remember(window) { cellsOf(window) }
@@ -292,7 +296,10 @@ private fun TilePlane(
             CompositionLocalProvider(LocalTileMagnification provides magnified) {
                 cells.forEach { cell ->
                     key(cell.slotX, cell.slotY) {
-                        Box(Modifier.fillMaxSize()) { content(cell.key) }
+                        val ahead = cell.column !in onScreen.x || cell.row !in onScreen.y
+                        CompositionLocalProvider(LocalTileAhead provides ahead) {
+                            Box(Modifier.fillMaxSize()) { content(cell.key) }
+                        }
                     }
                 }
             }
@@ -456,6 +463,16 @@ internal fun tileMagnification(spacing: Double): Double {
  */
 val LocalTileMagnification = staticCompositionLocalOf<() -> Float> { { 1f } }
 
+/**
+ * Whether the tile being composed is off screen, in the ring a [MapState.ahead] lays out past the
+ * edge so a pan uncovers tiles already drawn. It turns false when the tile comes on screen.
+ *
+ * For a layer whose tiles are not worth composing until they are seen. Names are the case in point:
+ * a layer of them lays its text out in composition, and doing that for the whole ring at every
+ * level a zoom crosses took frames from the map in the vector sample.
+ */
+val LocalTileAhead = compositionLocalOf { false }
+
 /** [LocalTileMagnification] for the layer of level [z]: [tileMagnification] of the spacing it is measured at. */
 private fun magnificationAt(camera: MapCameraState, z: Int, density: Float): () -> Float {
     val magnification = derivedStateOf { tileMagnification(tileSpacing(camera.zoom, z, density)).toFloat() }
@@ -480,17 +497,20 @@ private sealed class Held {
 
     class Plane(val state: MapState<*>, private val camera: MapCameraState) : Held() {
         private var window: TileWindow? = null
+        private var onScreen: TileWindow? = null
         private var content: (@Composable (TileKey) -> Unit)? = null
         private var body: (@Composable () -> Unit)? = null
 
         fun body(
             window: TileWindow,
+            onScreen: TileWindow,
             content: @Composable (TileKey) -> Unit
         ): @Composable () -> Unit {
-            body?.let { if (window == this.window && content === this.content) return it }
+            body?.let { if (window == this.window && onScreen == this.onScreen && content === this.content) return it }
             this.window = window
+            this.onScreen = onScreen
             this.content = content
-            return (@Composable { TilePlane(camera, window, content) }).also { body = it }
+            return (@Composable { TilePlane(camera, window, onScreen, content) }).also { body = it }
         }
     }
 
