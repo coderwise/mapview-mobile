@@ -20,6 +20,20 @@ data class TileWindow(val z: Int, val x: IntRange, val y: IntRange) {
                 .distinct()
         }
 
+    /**
+     * This window and [cells] more tiles on every side, for drawing ahead of a pan. The poles still
+     * end it, and the columns still wrap round the world.
+     */
+    fun grown(cells: Int): TileWindow {
+        if (cells <= 0 || x.isEmpty() || y.isEmpty()) return this
+        val last = (1 shl z) - 1
+        return TileWindow(
+            z,
+            (x.first - cells)..(x.last + cells),
+            (y.first - cells).coerceAtLeast(0)..(y.last + cells).coerceAtMost(last)
+        )
+    }
+
     companion object {
         val Empty = TileWindow(0, IntRange.EMPTY, IntRange.EMPTY)
     }
@@ -41,9 +55,22 @@ data class TileWindow(val z: Int, val x: IntRange, val y: IntRange) {
 @OptIn(ExperimentalAtomicApi::class)
 @Stable
 class MapState<T>(
-    val zoomRange: IntRange = 0..19
+    val zoomRange: IntRange = 0..19,
+    /**
+     * How many tiles past the screen's edge every layer of this state composes, on every side: a
+     * ring of cells that are laid out and drawn off screen, so a pan uncovers tiles that are already
+     * there rather than ones that start loading and drawing as they come into view. Whoever fills the
+     * slots is asked for them too, after everything on screen.
+     *
+     * Each ring costs a column and a row of tiles more on each side, to fetch, hold and draw: 0, the
+     * default, draws only what is on screen.
+     */
+    val ahead: Int = 0
 ) {
-    /** Written by the view as it lays out, read by whoever fills the slots. */
+    /**
+     * The tiles on screen. Written by the view as it lays out, read by whoever fills the slots,
+     * which also fetches `window.grown(ahead)`.
+     */
     var window: TileWindow by mutableStateOf(TileWindow.Empty)
         internal set
 
