@@ -11,6 +11,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -298,7 +299,11 @@ private fun TilePlane(
                     key(cell.slotX, cell.slotY) {
                         val ahead = cell.column !in onScreen.x || cell.row !in onScreen.y
                         CompositionLocalProvider(LocalTileAhead provides ahead) {
-                            Box(Modifier.fillMaxSize()) { content(cell.key) }
+                            // A cell in the ring is composed, laid out and filled, but not drawn:
+                            // it is off screen, and drawing it anyway was the ring's whole cost —
+                            // on an Android emulator, janky frames in a fling went from 11-13% to
+                            // 27-30%. It is drawn from the frame it comes on screen.
+                            Box(if (ahead) NotDrawn else Drawn) { content(cell.key) }
                         }
                     }
                 }
@@ -352,6 +357,9 @@ private fun TilePlane(
         }
     }
 }
+
+private val Drawn = Modifier.fillMaxSize()
+private val NotDrawn = Modifier.fillMaxSize().drawWithContent { }
 
 /** One cell of a plane: where it sits on the grid, which tile that is, and which slot draws it. */
 private class TileCell(
@@ -466,6 +474,8 @@ val LocalTileMagnification = staticCompositionLocalOf<() -> Float> { { 1f } }
 /**
  * Whether the tile being composed is off screen, in the ring a [MapState.ahead] lays out past the
  * edge so a pan uncovers tiles already drawn. It turns false when the tile comes on screen.
+ *
+ * A cell in the ring is never drawn, so nothing it holds that hangs past its box shows either.
  *
  * For a layer whose tiles are not worth composing until they are seen. Names are the case in point:
  * a layer of them lays its text out in composition, and doing that for the whole ring at every
