@@ -346,7 +346,16 @@ private fun rememberTileBitmap(
             val width = (size.width * scale).roundToInt().coerceAtLeast(1)
             val height = (size.height * scale).roundToInt().coerceAtLeast(1)
             while (true) {
-                if (render.rasterOf(src)?.fits(src, zoom, magnified, width, height) == true) return@collectLatest
+                render.rasterOf(src)?.takeIf { it.fits(src, zoom, magnified, width, height) }?.let { drawn ->
+                    // Drawn by another slot of this tile — most often the one this slot replaced, when
+                    // its cell was rebuilt mid-render: that draw can't be stopped, and it hands the
+                    // bitmap to the tile when it finishes. Taken as this slot's own, which redraws it:
+                    // the tile's list is not state, so nothing else would, and this slot may already
+                    // have drawn the land colour, left under the tile's names until the map moved.
+                    // Holding it also keeps it on screen if the cache later lets go of a crop.
+                    bitmap.value = drawn.image
+                    return@collectLatest
+                }
                 // A slot that changes size is being zoomed, every frame, and a bitmap is drawn scaled to
                 // the slot meanwhile: wait for the size to hold still before rasterising again, so a
                 // pinch does not start a render per frame that the next frame cancels.

@@ -50,6 +50,8 @@ kotlin {
         getByName("desktopTest") {
             dependencies {
                 implementation(compose.desktop.currentOs)
+                implementation(libs.compose.ui.test)
+                implementation(libs.compose.ui.test.junit4)
             }
         }
     }
