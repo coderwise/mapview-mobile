@@ -68,11 +68,13 @@ mid-December 2026:
 - **Lifting it:** only from Sonatype's side, through the limit-increase request in the Usage Center
   banner at <https://central.sonatype.com/publishing/usage?org=coderwise>.
 
-What this costs a release: every module publishes one artifact per target, each about 25 files
-with signatures and checksums, so a lockstep release of all six modules is about 300 files and six
-of the month's seven releases. Kotlin 2.5's experimental archive format
-(`kotlin.publicationFormat=KOTLIN_ARCHIVE`) packs the klib targets into one `.kar.xz` per module;
-on `:map-view-core` it took the publication from 52 files to 19. It is not switched on here.
+What this costs a release: six of the month's seven releases, one per module, and the files. The
+modules publish in Kotlin 2.5's archive format (`kotlin.publicationFormat=KOTLIN_ARCHIVE` in
+`gradle.properties`, experimental): the iOS, macOS, JS and Wasm targets go in one `.kar.xz` per
+module, and only the root, Android and desktop artifacts are separate. Locally that is 17 files a
+module and 102 for all six, against about 300 with an artifact per target; Central adds checksums
+and signatures, so its count is higher. Apps consuming them need Kotlin 2.5 for those targets, which
+the klibs already required.
 
 Until a release goes out, apps that need what is on `main` (MapsOn, for one) build against
 `publishToMavenLocal` at `0.6.0-LOCAL`, and their commits that depend on it cannot be pushed:
