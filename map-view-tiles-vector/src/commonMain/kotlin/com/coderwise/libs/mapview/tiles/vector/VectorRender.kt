@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import com.coderwise.libs.mapview.tiles.vector.mvt.GeometryType
@@ -393,7 +394,9 @@ fun DrawScope.drawRenderTile(
                     is FillOp -> drawIntoCanvas { it.drawPath(op.path, op.paint) }
                     // A gated stroke is skipped outright, not drawn thin: the point is not to pay
                     // for tracing the geometry at all (see [LayerStyle.strokeMinZoom]).
-                    is StrokeOp -> if (zoom >= op.minZoom && zoom < op.maxZoom) drawPath(
+                    is StrokeOp -> if (zoom >= op.minZoom && zoom < op.maxZoom) {
+                        val width = op.width.at(zoom)
+                        drawPath(
                         op.path,
                         color = op.color,
                         // The stroke is drawn inside a transform scaled by widthScale, so divide
@@ -401,14 +404,16 @@ fun DrawScope.drawRenderTile(
                         // the pixels this was measured in, which is why [magnification] is part
                         // of it: whatever scales the whole slot up scales the road with it.
                         style = Stroke(
-                            width = op.width.at(zoom).toPx() / widthScale,
-                            cap = op.cap,
-                            join = op.join,
+                            width = width.toPx() / widthScale,
+                            cap = capFor(op.cap, width, dashed = op.dash != null),
+                            join = joinFor(op.join, width),
+                            miter = THIN_STROKE_MITER,
                             // Divided by the same scale, for the same reason: a dash is a length
                             // on screen, not in the normalised tile it is drawn inside.
                             pathEffect = op.dashEffect(density, widthScale) { it.toPx() }
                         )
                     )
+                    }
                 }
             }
         }
@@ -451,6 +456,37 @@ internal fun srcMatrix(scaleX: Float, scaleY: Float, src: Rect): Matrix = Matrix
  */
 internal fun strokeWidthScale(scaleX: Float, scaleY: Float, src: Rect, magnification: Float = 1f): Float =
     (scaleX + scaleY) / 2f * (2f / (src.width + src.height)) * magnification
+
+/**
+ * The ends a stroke [width] wide is drawn with: flat instead of round on a thin line. The thin lines
+ * are the dense ones — footpaths, side streets, service roads, rail — and they come in short pieces,
+ * each with a round end traced at both ends. Flat ends with [joinFor]'s square corners made them
+ * 25-35% cheaper to draw on desktop, and on real tiles drawn at phone size the two looked the same
+ * even enlarged: 1-3% of a tile's pixels change, at the dead ends of footpaths and side streets.
+ *
+ * A dashed line keeps its ends: each dash is a piece with two ends, and flat ones would shorten every
+ * dash by the line's width. Wider roads keep round ends, so a dead end stays rounded.
+ */
+internal fun capFor(cap: StrokeCap, width: Dp, dashed: Boolean): StrokeCap =
+    if (cap == StrokeCap.Round && width <= THIN_STROKE && !dashed) StrokeCap.Butt else cap
+
+/**
+ * The join a stroke [width] wide is drawn with: square instead of round on a thin line. A round join
+ * is a small arc traced at every vertex; on a line this thin, a few pixels across, round and square
+ * corners look the same. Wider roads keep round joins, so their bends stay smooth.
+ */
+internal fun joinFor(join: StrokeJoin, width: Dp): StrokeJoin =
+    if (join == StrokeJoin.Round && width <= THIN_STROKE) StrokeJoin.Miter else join
+
+/** The widest a stroke is to count as thin for [capFor] and [joinFor]. */
+internal val THIN_STROKE: Dp = 2.5.dp
+
+/**
+ * How far a square join may stick out, in widths of the line, before it is cut off. Skia's default,
+ * 4, lets a hairpin on a footpath grow a spike twice as long as the line is wide; at 2 a corner
+ * sharper than 60 degrees is cut flat instead.
+ */
+private const val THIN_STROKE_MITER = 2f
 
 /** Sub-pixel overdraw on each slot edge to hide antialiased seams between adjacent tiles. */
 internal const val TILE_BLEED = 0.5f
