@@ -2,6 +2,9 @@ package com.coderwise.libs.mapview.tiles.vector
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.unit.dp
 import com.coderwise.libs.mapview.tiles.vector.mvt.decodeMvt
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -160,5 +163,22 @@ class VectorRenderTest {
             requested / strokeWidthScale(box, box, cell(cells, 0, 0)) * (box * cells)
         }
         drawn.forEach { assertEquals(requested, it, absoluteTolerance = 1e-4f) }
+    }
+
+    @Test
+    fun `a thin line turns its corners square and a wide road keeps them round`() {
+        assertEquals(StrokeJoin.Miter, joinFor(StrokeJoin.Round, 1.1.dp))
+        assertEquals(StrokeJoin.Miter, joinFor(StrokeJoin.Round, THIN_STROKE))
+        assertEquals(StrokeJoin.Round, joinFor(StrokeJoin.Round, 4.dp))
+        // A join the style chose itself is left alone, whatever the width.
+        assertEquals(StrokeJoin.Bevel, joinFor(StrokeJoin.Bevel, 1.dp))
+    }
+
+    @Test
+    fun `a thin line has flat ends, unless it is dashed, and a wide road keeps round ones`() {
+        assertEquals(StrokeCap.Butt, capFor(StrokeCap.Round, 1.1.dp, dashed = false))
+        assertEquals(StrokeCap.Round, capFor(StrokeCap.Round, 1.1.dp, dashed = true))
+        assertEquals(StrokeCap.Round, capFor(StrokeCap.Round, 4.dp, dashed = false))
+        assertEquals(StrokeCap.Square, capFor(StrokeCap.Square, 1.dp, dashed = false))
     }
 }
