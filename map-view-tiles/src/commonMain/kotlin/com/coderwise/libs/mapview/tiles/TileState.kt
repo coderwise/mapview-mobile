@@ -28,6 +28,10 @@ import kotlinx.coroutines.awaitCancellation
  * that way stays sharp at any zoom, and each cell is the size of any other. [shown] looks five
  * levels up, so [zoomRange] should end no more than five past [sourceMaxZoom].
  *
+ * [ahead] is how many tiles past the screen's edge are fetched and drawn too, so a pan uncovers
+ * tiles already there: see [MapState.ahead]. The ring has to fit in [capacity] with the screen, or
+ * it evicts what is on it.
+ *
  * The tiles live as long as [scope] does. Hand it a view model's, and they survive the rotation
  * that would otherwise throw away several screens of them and refetch the one on screen.
  */
@@ -36,8 +40,9 @@ fun <T> tileState(
     zoomRange: IntRange = DEFAULT_ZOOM_RANGE,
     capacity: Int = DEFAULT_CAPACITY,
     sourceMaxZoom: Int = zoomRange.last,
+    ahead: Int = 0,
     load: suspend (TileKey) -> T?
-): MapState<T> = MapState<T>(zoomRange = zoomRange).also { state ->
+): MapState<T> = MapState<T>(zoomRange = zoomRange, ahead = ahead).also { state ->
     TileQueue(scope, state, capacity = capacity, sourceMaxZoom = sourceMaxZoom, fetch = load)
 }
 
@@ -55,12 +60,15 @@ fun <T> rememberTileState(
     zoomRange: IntRange = DEFAULT_ZOOM_RANGE,
     capacity: Int = DEFAULT_CAPACITY,
     sourceMaxZoom: Int = zoomRange.last,
+    ahead: Int = 0,
     load: suspend (TileKey) -> T?
 ): MapState<T> {
     // Read when a tile is fetched, not when the slots are made: a screen that hands a fresh lambda
     // down on every recomposition would otherwise start again with it.
     val loader = rememberUpdatedState(load)
-    val state = remember(key, zoomRange, capacity, sourceMaxZoom) { MapState<T>(zoomRange = zoomRange) }
+    val state = remember(key, zoomRange, capacity, sourceMaxZoom, ahead) {
+        MapState<T>(zoomRange = zoomRange, ahead = ahead)
+    }
     LaunchedEffect(state) {
         TileQueue(this, state, capacity = capacity, sourceMaxZoom = sourceMaxZoom) { loader.value(it) }
         awaitCancellation()
