@@ -198,32 +198,34 @@ fun VectorSlot(
             .then(
                 if (rasterize) {
                     // What to show until this slot's own bitmap lands, best first: the tile's bitmap
-                    // for this very crop; the part of the tile's bitmap that the crop is (an ancestor
-                    // standing in for a tile still to come is a crop of its own, blurred like the
-                    // stand-in always was, but not a flat square); what this slot last showed for the
-                    // same ground; and the land colour, which reads as a map still loading.
+                    // for this very crop; what this slot last showed for the same ground; the part of
+                    // a bigger bitmap of the tile that the crop is (an ancestor standing in for a tile
+                    // still to come is a crop of its own, and so is a cell past the source's last
+                    // level, blurred but not a flat square); and the land colour, which reads as a
+                    // map still loading.
                     Modifier.drawBehind {
-                        val raster = render.raster
+                        val own = render.rasterOf(src)
                         val held = bitmap.value
                         val slotW = this.size.width.roundToInt()
                         val slotH = this.size.height.roundToInt()
+                        val bigger = if (own == null && held == null) render.rasterHolding(src) else null
                         when {
-                            raster != null && raster.src == src -> {
-                                tracer?.onDraw("own", slotW, slotH, raster.image.width, raster.image.height, zoom, src)
-                                drawImage(raster.image, dstSize = IntSize(slotW, slotH))
-                            }
-                            raster != null && raster.src.holds(src) -> {
-                                tracer?.onDraw("crop", slotW, slotH, raster.image.width, raster.image.height, zoom, src)
-                                drawCrop(raster, src, slotW, slotH)
+                            own != null -> {
+                                tracer?.onDraw("own", slotW, slotH, own.image.width, own.image.height, zoom, src)
+                                drawImage(own.image, dstSize = IntSize(slotW, slotH))
                             }
                             held != null -> {
                                 tracer?.onDraw("held", slotW, slotH, held.width, held.height, zoom, src)
                                 drawImage(held, dstSize = IntSize(slotW, slotH))
                             }
+                            bigger != null -> {
+                                tracer?.onDraw("crop", slotW, slotH, bigger.image.width, bigger.image.height, zoom, src)
+                                drawCrop(bigger, src, slotW, slotH)
+                            }
                             // Nothing for this tile yet, but its ancestor was drawn: that, magnified, is a
                             // blurry map instead of a hole, until this tile's bitmap lands.
-                            standIn?.raster?.let { it.src.holds(standInSrc) } == true -> {
-                                val back = standIn.raster!!
+                            standIn?.rasterHolding(standInSrc) != null -> {
+                                val back = standIn.rasterHolding(standInSrc)!!
                                 tracer?.onDraw("standin", slotW, slotH, back.image.width, back.image.height, zoom, src)
                                 drawCrop(back, standInSrc, slotW, slotH)
                             }
@@ -286,9 +288,6 @@ private fun DrawScope.drawCrop(raster: TileRaster, src: Rect, slotW: Int, slotH:
     )
 }
 
-private fun Rect.holds(other: Rect) =
-    other.left >= left && other.top >= top && other.right <= right && other.bottom <= bottom
-
 private const val RESIZE_SETTLE_MS = 120L
 
 /** The longest side a tile's bitmap is rasterised at; a bigger slot has it drawn scaled up. */
@@ -347,11 +346,12 @@ private fun rememberTileBitmap(
             val width = (size.width * scale).roundToInt().coerceAtLeast(1)
             val height = (size.height * scale).roundToInt().coerceAtLeast(1)
             while (true) {
-                if (render.raster?.fits(src, zoom, magnified, width, height) == true) return@collectLatest
+                if (render.rasterOf(src)?.fits(src, zoom, magnified, width, height) == true) return@collectLatest
                 // A slot that changes size is being zoomed, every frame, and a bitmap is drawn scaled to
                 // the slot meanwhile: wait for the size to hold still before rasterising again, so a
                 // pinch does not start a render per frame that the next frame cancels.
-                val settled = render.raster?.src == src
+                // Counting this slot's own bitmap too, for a crop whose bitmap the tile has since let go.
+                val settled = render.rasterOf(src) != null || bitmap.value != null
                 if (settled) delay(RESIZE_SETTLE_MS.milliseconds)
                 // One draw per tile at a time: a Compose `Path` builds its Skia path the first time it is
                 // drawn, and two threads doing that to the same one (a re-render started while the last is
@@ -360,8 +360,28 @@ private fun rememberTileBitmap(
                 val drew = render.rasterLock.withLock {
                     // A bitmap for this crop landed while this job waited for the lock, most often the
                     // render this slot started at its previous size: go round, so it settles first.
-                    if (!settled && render.raster?.src == src) return@withLock false
+                    if (!settled && render.rasterOf(src) != null) return@withLock false
                     withContext(dispatcher) {
+                        // A part of a tile no bitmap of it holds yet — the first cell over a tile past
+                        // the source's last level — draws the whole tile first, capped like any bitmap:
+                        // every other cell over it then shows its part blurred while it waits its
+                        // turn, rather than the land colour.
+                        if (src != WholeTile && render.rasterHolding(src) == null) {
+                            val side = maxOf(size.width / src.width, size.height / src.height)
+                            val wholeScale = minOf(1f, MAX_RASTER_PX / side)
+                            val wholeW = (size.width / src.width * wholeScale).roundToInt().coerceAtLeast(1)
+                            val wholeH = (size.height / src.height * wholeScale).roundToInt().coerceAtLeast(1)
+                            val whole = ImageBitmap(wholeW, wholeH)
+                            CanvasDrawScope().draw(
+                                Density(density.density * wholeScale, density.fontScale),
+                                direction,
+                                Canvas(whole),
+                                Size(wholeW.toFloat(), wholeH.toFloat())
+                            ) {
+                                drawRenderTile(render, background, zoom, WholeTile, magnified)
+                            }
+                            RasterCache.keep(render, TileRaster(WholeTile, zoom, magnified, whole))
+                        }
                         val image = ImageBitmap(width, height)
                         // The density scales with the bitmap, so widths in dp come out in proportion.
                         CanvasDrawScope().draw(
@@ -376,7 +396,7 @@ private fun rememberTileBitmap(
                         // every frame of a zoom: a draw cannot be stopped once it has started, and a
                         // bitmap a few pixels off is drawn scaled until the size settles. Handed over
                         // here rather than on return, which a cancelled job never reaches.
-                        render.raster = TileRaster(src, zoom, magnified, image)
+                        RasterCache.keep(render, TileRaster(src, zoom, magnified, image))
                         bitmap.value = image
                     }
                     true

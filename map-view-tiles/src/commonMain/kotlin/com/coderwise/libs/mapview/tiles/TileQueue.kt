@@ -41,12 +41,16 @@ import kotlin.time.TimeSource
  * user is looking at never queues behind one they might look at. They are also not started until
  * the window has held still for [SETTLE]: while the map is moving, every worker is on tiles that
  * are already on screen.
+ *
+ * **Nothing deeper than [sourceMaxZoom] is fetched.** A window past it wants the source's deepest
+ * tiles under it instead, and its cells draw their part of those: see [shown].
  */
 class TileQueue<T>(
     private val scope: CoroutineScope,
     private val state: MapState<T>,
     private val workers: Int = 4,
     private val capacity: Int = 256,
+    private val sourceMaxZoom: Int = state.zoomRange.last,
     private val fetch: suspend (TileKey) -> T?
 ) {
     private val lock = Mutex()
@@ -83,10 +87,14 @@ class TileQueue<T>(
     }
 
     private suspend fun want(window: TileWindow) {
-        val keys = window.keys
-        val centreX = (window.x.first + window.x.last) / 2f
-        val centreY = (window.y.first + window.y.last) / 2f
-        val count = 1 shl window.z
+        // Past the source's last level, the tiles of that level under the window: a cell there
+        // draws its part of one.
+        val deeper = (window.z - sourceMaxZoom).coerceAtLeast(0)
+        val keys = if (deeper == 0) window.keys else window.keys.map { it.ancestor(deeper) }.distinct()
+        val span = (1 shl deeper).toFloat()
+        val centreX = (window.x.first + window.x.last + 1) / (2f * span) - 0.5f
+        val centreY = (window.y.first + window.y.last + 1) / (2f * span) - 0.5f
+        val count = 1 shl (window.z - deeper)
 
         lock.withLock {
             // Whatever is on screen has just been shown. Panning back and forth over the same
@@ -102,7 +110,8 @@ class TileQueue<T>(
                 }
             }
             soon.clear()
-            nextDoor(window).forEachIndexed { rank, key -> if (worth(key)) soon[key] = rank }
+            // Past the source's last level a zoom either way lands on the tiles already wanted.
+            if (deeper == 0) nextDoor(window).forEachIndexed { rank, key -> if (worth(key)) soon[key] = rank }
             pending = wanted.size
             moved = TimeSource.Monotonic.markNow()
             lastZ = window.z
@@ -127,7 +136,7 @@ class TileQueue<T>(
         } else {
             emptyList()
         }
-        val children = if (window.z + 1 <= state.zoomRange.last) {
+        val children = if (window.z + 1 <= minOf(state.zoomRange.last, sourceMaxZoom)) {
             val middleX = (window.x.first + window.x.last) / 2
             val middleY = (window.y.first + window.y.last) / 2
             val count = 1 shl (window.z + 1)
@@ -141,6 +150,8 @@ class TileQueue<T>(
         }
         return if (window.z > lastZ) children + parents else parents + children
     }
+
+    private fun TileKey.ancestor(up: Int) = TileKey(z - up, x shr up, y shr up)
 
     private fun worth(key: TileKey) =
         state.peek(key) == null && key !in loading && key !in loadingSoon && !recentlyFailed(key)

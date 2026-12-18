@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.coderwise.libs.mapview.tiles.vector.mvt.GeometryType
 import com.coderwise.libs.mapview.tiles.vector.mvt.MvtFeature
 import com.coderwise.libs.mapview.tiles.vector.mvt.MvtLayer
@@ -34,13 +36,63 @@ class RenderTile internal constructor(internal val ops: List<TileDrawOp>) {
     internal val rasterLock = kotlinx.coroutines.sync.Mutex()
 
     /**
-     * The last bitmap this tile was rasterised into, for `VectorSlot`'s `rasterize`. It lives with the
-     * tile rather than with a slot because the grid moves tiles between slots as the window shifts:
-     * a tile that comes back after a small move back and forth is drawn from here, at once, not
-     * rasterised again behind a blank. It is only a cache, so it goes when the tile does.
+     * The bitmaps this tile was rasterised into, most recent first, for `VectorSlot`'s `rasterize`:
+     * one of the whole tile, and those of parts of it. They live with the tile rather than with a
+     * slot because the grid moves tiles between slots as the window shifts: a tile that comes back
+     * after a small move back and forth is drawn from here, at once, not rasterised again behind a
+     * blank. Past a source's last level many cells draw parts of one tile, and each part is kept
+     * until [RasterCache]'s budget for parts runs out. Only a cache, so it goes when the tile does.
+     *
+     * Read by the draw phase on any thread, and replaced whole, never changed in place.
      */
     @kotlin.concurrent.Volatile
-    internal var raster: TileRaster? = null
+    internal var rasters: List<TileRaster> = emptyList()
+
+    /** The bitmap of exactly [src], if there is one. */
+    internal fun rasterOf(src: Rect): TileRaster? = rasters.firstOrNull { it.src == src }
+
+    /** The sharpest bitmap that holds all of [src]: of those that do, the one of the least tile. */
+    internal fun rasterHolding(src: Rect): TileRaster? =
+        rasters.filter { it.src.holds(src) }.minByOrNull { it.src.width * it.src.height }
+}
+
+/** The whole of a tile, as a `src`. */
+internal val WholeTile = Rect(0f, 0f, 1f, 1f)
+
+internal fun Rect.holds(other: Rect) =
+    other.left >= left && other.top >= top && other.right <= right && other.bottom <= bottom
+
+/**
+ * Where a tile's bitmaps are kept. A tile keeps one of its whole self, as it always has, replaced
+ * as it is drawn again. Bitmaps of parts of tiles share a budget across every tile, the oldest going
+ * first: past a source's last level there is a part for every cell anyone has panned over, and
+ * unbudgeted those would add up to a tile's worth of memory per cell.
+ */
+internal object RasterCache {
+    private val lock = Mutex()
+    private val parts = ArrayDeque<Pair<RenderTile, TileRaster>>()
+    private var pixels = 0L
+
+    suspend fun keep(tile: RenderTile, raster: TileRaster) = lock.withLock {
+        tile.rasterOf(raster.src)?.let { old -> parts.removeAll { it.second === old }; pixels -= old.pixels }
+        tile.rasters = listOf(raster) + tile.rasters.filter { it.src != raster.src }
+        if (raster.src == WholeTile) return@withLock
+        parts.addLast(tile to raster)
+        pixels += raster.pixels
+        while (pixels > PART_BUDGET_PIXELS && parts.size > 1) {
+            val (owner, oldest) = parts.removeFirst()
+            pixels -= oldest.pixels
+            owner.rasters = owner.rasters.filter { it !== oldest }
+        }
+    }
+
+    private val TileRaster.pixels get() = image.width.toLong() * image.height
+
+    /**
+     * 32 million pixels, 128 MB: over a hundred 512 px cells, a 2x screen's over-zoomed cells several
+     * times over.
+     */
+    private const val PART_BUDGET_PIXELS = 32L * 1024 * 1024
 }
 
 /** A tile's bitmap and the part of the tile ([src]) it shows. */

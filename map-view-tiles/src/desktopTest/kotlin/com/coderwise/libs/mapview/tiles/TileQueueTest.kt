@@ -266,4 +266,44 @@ class TileQueueTest {
         pause(300)
         assertTrue(state.windowKeys().all { state.peek(it) != null })
     }
+
+    @Test
+    fun `past the source's last level, the tiles of that level under the window are fetched and nothing deeper`() =
+        runComposeUiTest {
+            val state = MapState<String>(zoomRange = 0..8)
+            val fetched = mutableListOf<TileKey>()
+            TileQueue(scope, state, sourceMaxZoom = 6) { key ->
+                synchronized(fetched) { fetched += key }
+                "$key"
+            }
+            show(MapCameraState(zoom = 8f), state)
+
+            await("the source tiles under the window to fill") {
+                val window = state.windowKeys()
+                window.isNotEmpty() && window.all { state.peek(TileKey(6, it.x shr 2, it.y shr 2)) != null }
+            }
+            assertEquals(8, state.window.z)
+            // Long enough for the next-door levels to have been started if they were going to be.
+            pause(600)
+            val levels = synchronized(fetched) { fetched.map { it.z }.toSet() }
+            assertEquals(setOf(6), levels, "fetched levels")
+        }
+
+    @Test
+    fun `at the source's last level, the level below is not fetched ahead`() = runComposeUiTest {
+        val state = MapState<String>(zoomRange = 0..8)
+        val fetched = mutableListOf<TileKey>()
+        TileQueue(scope, state, sourceMaxZoom = 6) { key ->
+            synchronized(fetched) { fetched += key }
+            "$key"
+        }
+        show(MapCameraState(zoom = 6f), state)
+
+        await("the window to fill") {
+            state.windowKeys().isNotEmpty() && state.windowKeys().all { state.peek(it) != null }
+        }
+        pause(600)
+        val deepest = synchronized(fetched) { fetched.maxOf { it.z } }
+        assertEquals(6, deepest, "deepest level fetched")
+    }
 }
