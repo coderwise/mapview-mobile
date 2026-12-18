@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -11,6 +12,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.sync.Mutex
@@ -109,7 +111,21 @@ internal class TileRaster(
 }
 
 sealed interface TileDrawOp
-private class FillOp(val path: Path, val color: Color) : TileDrawOp
+private class FillOp(val path: Path, val color: Color) : TileDrawOp {
+    /**
+     * Filled without antialiasing. Antialiasing is most of what a fill costs: on dense tiles it
+     * took filling from about 2 ms to 6-11 ms of a 25-37 ms tile on desktop. Its edges are what
+     * it buys, and an area's edge is either under a stroke (a building's outline, a road) or
+     * between two pale colours, where the steps don't show at the size a tile is drawn. Strokes
+     * keep theirs: a road's edge is the one the eye follows.
+     *
+     * One paint per op, kept from draw to draw. Two threads drawing the same tile only read it.
+     */
+    val paint: Paint = Paint().apply {
+        color = this@FillOp.color
+        isAntiAlias = false
+    }
+}
 private class StrokeOp(
     val path: Path,
     val color: Color,
@@ -374,7 +390,7 @@ fun DrawScope.drawRenderTile(
         withTransform({ transform(matrix) }) {
             renderTile.ops.forEach { op ->
                 when (op) {
-                    is FillOp -> drawPath(op.path, color = op.color)
+                    is FillOp -> drawIntoCanvas { it.drawPath(op.path, op.paint) }
                     // A gated stroke is skipped outright, not drawn thin: the point is not to pay
                     // for tracing the geometry at all (see [LayerStyle.strokeMinZoom]).
                     is StrokeOp -> if (zoom >= op.minZoom && zoom < op.maxZoom) drawPath(
