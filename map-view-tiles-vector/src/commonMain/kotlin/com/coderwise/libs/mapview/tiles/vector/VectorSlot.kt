@@ -300,8 +300,9 @@ private const val MAX_RASTER_PX = 1024f
  * slot has left the screen by the time its turn comes is cancelled before it draws.
  *
  * Provide another around the map to change how many tiles are drawn at once, for example more on a
- * desktop with cores to spare: `Dispatchers.Default.limitedParallelism(4)`. On the web
- * `Dispatchers.Default` is the UI thread, so a limit there changes nothing.
+ * desktop with cores to spare: `Dispatchers.Default.limitedParallelism(4)`. No more than
+ * two tiles start in one frame whatever this is, which on the web, where every dispatcher is the UI
+ * thread, is what keeps the map moving while they are drawn.
  */
 val LocalVectorRasterDispatcher = staticCompositionLocalOf<CoroutineDispatcher> { DefaultRasterDispatcher }
 
@@ -370,7 +371,7 @@ private fun rememberTileBitmap(
                     // A bitmap for this crop landed while this job waited for the lock, most often the
                     // render this slot started at its previous size: go round, so it settles first.
                     if (!settled && render.rasterOf(src) != null) return@withLock false
-                    withContext(dispatcher) {
+                    rasterTurns.draw(dispatcher) {
                         // A part of a tile no bitmap of it holds yet — the first cell over a tile past
                         // the source's last level — draws the whole tile first, capped like any bitmap:
                         // every other cell over it then shows its part blurred while it waits its
