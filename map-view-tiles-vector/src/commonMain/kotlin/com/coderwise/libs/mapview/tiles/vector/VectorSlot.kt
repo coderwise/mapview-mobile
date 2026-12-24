@@ -7,8 +7,10 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -30,6 +32,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import com.coderwise.libs.mapview.tiles.vector.mvt.GeometryType
 import com.coderwise.libs.mapview.tiles.vector.mvt.MvtFeature
 import com.coderwise.libs.mapview.tiles.vector.mvt.MvtLayer
@@ -43,6 +46,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.log2
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlin.time.Duration.Companion.milliseconds
@@ -182,7 +186,15 @@ fun VectorSlot(
 ) {
     val tracer = LocalVectorSlotTracer.current
     var size by remember { mutableStateOf(IntSize.Zero) }
-    val bitmap = if (rasterize) rememberTileBitmap(render, background, zoom, src, size, ground ?: render, magnification) else NoBitmap
+    // Counts the times the stand-in was drawn for this slot. What a tile holds is not state, so this is
+    // what redraws the slot when its stand-in has something to show.
+    var backed by remember { mutableIntStateOf(0) }
+    val back = standIn?.let { StandInCrop(it, standInSrc) }
+    val bitmap = if (rasterize) {
+        rememberTileBitmap(render, background, zoom, src, size, ground ?: render, magnification, back) { backed++ }
+    } else {
+        NoBitmap
+    }
     Spacer(
         modifier
             .fillMaxSize()
@@ -204,6 +216,7 @@ fun VectorSlot(
                     // level, blurred but not a flat square); and the land colour, which reads as a
                     // map still loading.
                     Modifier.drawBehind {
+                        backed
                         val own = render.rasterOf(src)
                         val held = bitmap.value
                         val slotW = this.size.width.roundToInt()
@@ -324,7 +337,9 @@ private fun rememberTileBitmap(
     src: Rect,
     size: IntSize,
     ground: Any,
-    magnification: () -> Float
+    magnification: () -> Float,
+    standIn: StandInCrop?,
+    onStandIn: () -> Unit
 ): State<ImageBitmap?> {
     val density = LocalDensity.current
     val dispatcher = LocalVectorRasterDispatcher.current
@@ -335,8 +350,30 @@ private fun rememberTileBitmap(
     // kept across that never blanks the arrival. A caller that does not say what the ground is gets
     // the careful answer, that a different tile is a different ground.
     val bitmap = remember(ground) { mutableStateOf<ImageBitmap?>(null) }
+    // Not keys: a nearer stand-in arriving is no reason to start this tile's own bitmap again.
+    val back by rememberUpdatedState(standIn)
+    val backDrawn by rememberUpdatedState(onStandIn)
     LaunchedEffect(render, background, zoom, src, size, density, direction, dispatcher) {
         if (size.width <= 0 || size.height <= 0) return@LaunchedEffect
+        // Nothing to show for this ground, and its stand-in has never been drawn: that first. A zoom
+        // out brings a screenful of such cells at once, all over the same few coarse tiles, so a draw
+        // or two puts a map under every one of them while they wait their turn.
+        back?.takeIf { bitmap.value == null && render.rasterHolding(src) == null }?.let { (coarse, crop) ->
+            if (coarse.rasterHolding(crop) != null) return@let
+            coarse.rasterLock.withLock {
+                if (coarse.rasterHolding(crop) == null) {
+                    rasterTurns.draw(dispatcher) {
+                        // As the level it was cut at, not this slot's: it is about to be enlarged, and
+                        // roads as wide as this level's would come out several times wider still.
+                        val levels = log2(1f / crop.width).roundToInt()
+                        coarse.rasteriseWhole(
+                            background, (zoom - levels).coerceAtLeast(0), size, density, direction, magnification()
+                        )
+                    }
+                }
+            }
+            backDrawn()
+        }
         snapshotFlow(magnification).collectLatest { magnified ->
             // Already drawn like this, by this slot or another: nothing to do.
             // The bitmap is at most MAX_RASTER_PX a side however big the slot is: an over-zoomed tile is
@@ -377,20 +414,10 @@ private fun rememberTileBitmap(
                         // every other cell over it then shows its part blurred while it waits its
                         // turn, rather than the land colour.
                         if (src != WholeTile && render.rasterHolding(src) == null) {
-                            val side = maxOf(size.width / src.width, size.height / src.height)
-                            val wholeScale = minOf(1f, MAX_RASTER_PX / side)
-                            val wholeW = (size.width / src.width * wholeScale).roundToInt().coerceAtLeast(1)
-                            val wholeH = (size.height / src.height * wholeScale).roundToInt().coerceAtLeast(1)
-                            val whole = ImageBitmap(wholeW, wholeH)
-                            CanvasDrawScope().draw(
-                                Density(density.density * wholeScale, density.fontScale),
-                                direction,
-                                Canvas(whole),
-                                Size(wholeW.toFloat(), wholeH.toFloat())
-                            ) {
-                                drawRenderTile(render, background, zoom, WholeTile, magnified)
-                            }
-                            RasterCache.keep(render, TileRaster(WholeTile, zoom, magnified, whole))
+                            val whole = IntSize(
+                                (size.width / src.width).roundToInt(), (size.height / src.height).roundToInt()
+                            )
+                            render.rasteriseWhole(background, zoom, whole, density, direction, magnified)
                         }
                         val image = ImageBitmap(width, height)
                         // The density scales with the bitmap, so widths in dp come out in proportion.
@@ -416,6 +443,33 @@ private fun rememberTileBitmap(
         }
     }
     return bitmap
+}
+
+/** An ancestor standing in for a tile, and the part of it over that tile's ground. */
+private data class StandInCrop(val tile: RenderTile, val src: Rect)
+
+/** Draws the whole tile into a bitmap of [size], or as near as [MAX_RASTER_PX] allows, and keeps it. */
+private suspend fun RenderTile.rasteriseWhole(
+    background: Color,
+    zoom: Int,
+    size: IntSize,
+    density: Density,
+    direction: LayoutDirection,
+    magnification: Float
+) {
+    val scale = minOf(1f, MAX_RASTER_PX / maxOf(size.width, size.height))
+    val width = (size.width * scale).roundToInt().coerceAtLeast(1)
+    val height = (size.height * scale).roundToInt().coerceAtLeast(1)
+    val whole = ImageBitmap(width, height)
+    CanvasDrawScope().draw(
+        Density(density.density * scale, density.fontScale),
+        direction,
+        Canvas(whole),
+        Size(width.toFloat(), height.toFloat())
+    ) {
+        drawRenderTile(this@rasteriseWhole, background, zoom, WholeTile, magnification)
+    }
+    RasterCache.keep(this, TileRaster(WholeTile, zoom, magnification, whole))
 }
 
 /** The default `cache`: see [VectorSlot]. A val, so every slot shares the one lambda. */

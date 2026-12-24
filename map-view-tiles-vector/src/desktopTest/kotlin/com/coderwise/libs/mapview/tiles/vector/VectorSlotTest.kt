@@ -3,6 +3,7 @@ package com.coderwise.libs.mapview.tiles.vector
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -55,6 +56,34 @@ class VectorSlotTest {
             waitForIdle()
 
             assertEquals(Color.Red.toArgb(), onRoot().captureToImage().toPixelMap()[side / 2, side / 2].toArgb())
+        }
+    }
+
+    /**
+     * A cell zoomed out onto: its tile is here but not drawn, and neither is the ancestor standing in.
+     * The ancestor is drawn first, so the cell shows that while its own bitmap is still to come.
+     */
+    @Test
+    fun `a stand-in nobody has drawn yet is drawn before the tile it stands in for`() {
+        val tile = RenderTile(emptyList())
+        val ancestor = RenderTile(emptyList())
+        // Holds the tile's own drawing back, so what shows is the stand-in or nothing.
+        runBlocking { tile.rasterLock.lock() }
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                    VectorSlot(
+                        tile, Color.White, WholeTile, zoom = 5, modifier = Modifier.size(side.dp),
+                        standIn = ancestor, standInSrc = Rect(0f, 0f, 0.5f, 0.5f)
+                    )
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) { ancestor.rasterHolding(WholeTile) != null }
+            assertEquals(null, tile.rasterHolding(WholeTile))
+            // Half the ancestor's width is one level up, and it is styled as that level.
+            assertEquals(4, ancestor.rasterOf(WholeTile)?.zoom)
+            tile.rasterLock.unlock()
+            waitUntil(timeoutMillis = 5_000) { tile.rasterHolding(WholeTile) != null }
         }
     }
 }

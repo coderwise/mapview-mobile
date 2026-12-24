@@ -35,5 +35,5 @@ fun <T> MapState<T>.standIn(key: TileKey, levels: Int = STAND_IN_LEVELS): Shown<
     return null
 }
 
-private const val STAND_IN_LEVELS = 5
+internal const val STAND_IN_LEVELS = 5
 private val WHOLE_TILE = Rect(0f, 0f, 1f, 1f)
