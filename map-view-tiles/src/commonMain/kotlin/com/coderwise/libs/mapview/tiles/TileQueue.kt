@@ -12,6 +12,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
@@ -42,6 +44,12 @@ import kotlin.time.TimeSource
  * the window has held still for [SETTLE]: while the map is moving, every worker is on tiles that
  * are already on screen.
  *
+ * **There is always something underneath.** A handful of coarse tiles, a few levels up and wide
+ * enough for the map to zoom out over, load beside the tiles on screen, on no more than half the
+ * workers, and wait for no stillness. One of them covers what would take dozens of others. A
+ * cell with nothing of its own then draws its part of one, blurred, instead of a gap; those on
+ * screen now are not evicted.
+ *
  * **Nothing deeper than [sourceMaxZoom] is fetched.** A window past it wants the source's deepest
  * tiles under it instead, and its cells draw their part of those: see [shown].
  */
@@ -56,6 +64,7 @@ class TileQueue<T>(
     private val lock = Mutex()
     private val wanted = LinkedHashMap<TileKey, Int>() // key -> distance from the centre
     private val soon = LinkedHashMap<TileKey, Int>() // a zoom level away, wanted only when idle
+    private val under = LinkedHashMap<TileKey, Int>() // coarse, to stand in: wanted before [soon]
     private val loading = mutableSetOf<TileKey>()
     private val loadingSoon = mutableSetOf<TileKey>()
     private val failedAt = mutableMapOf<TileKey, TimeMark>()
@@ -99,6 +108,7 @@ class TileQueue<T>(
         val centreX = (window.x.first + window.x.last + 1) / (2f * span) - 0.5f
         val centreY = (window.y.first + window.y.last + 1) / (2f * span) - 0.5f
         val count = 1 shl (window.z - deeper)
+        val coarse = underneath(window)
 
         lock.withLock {
             // Whatever is on screen has just been shown. Panning back and forth over the same
@@ -113,30 +123,40 @@ class TileQueue<T>(
             }
             keys.forEach { key -> if (worth(key)) wanted[key] = distance(key) }
             ahead.forEach { key -> if (worth(key)) wanted[key] = AHEAD + distance(key) }
+            under.clear()
+            coarse.forEachIndexed { rank, key -> if (worth(key) && key !in wanted) under[key] = rank }
             soon.clear()
-            // Past the source's last level a zoom either way lands on the tiles already wanted.
-            if (deeper == 0) nextDoor(window).forEachIndexed { rank, key -> if (worth(key)) soon[key] = rank }
+            nextDoor(window).forEachIndexed { rank, key ->
+                if (worth(key) && key !in wanted && key !in under) soon[key] = rank
+            }
             pending = wanted.size
             moved = TimeSource.Monotonic.markNow()
             lastZ = window.z
         }
-        evict(onScreen + ahead)
+        // A cell still waiting for its tile is drawing its part of whichever of these is here.
+        val standingIn = keys.flatMap { key -> (1..minOf(STAND_IN_LEVELS, key.z)).map { key.ancestor(it) } }
+        evict(onScreen + ahead + standingIn + coarse)
 
         work.trySend(Unit)
     }
 
     /**
-     * The tiles a zoom is about to want: the parents of the window, which is what a pinch outwards
-     * lands on, and the children of its middle, which is what a pinch inwards lands on. In the
-     * order the last zoom suggests — whichever way the map was going, it is probably still going.
+     * The tiles a zoom is about to want: the level above over all the ground a zoom outwards brings
+     * on screen, and the children of the window's middle, which is what a pinch inwards lands on.
+     * In the order the last zoom suggests — whichever way the map was going, it is probably still
+     * going.
      *
-     * Parents are few and cover the whole screen; children are four per tile, so only the middle
-     * of the screen is worth taking, which is the part a zoom keeps.
+     * A zoom out one level shows twice the ground each way, so the parents of what is on screen are
+     * only the middle quarter of it. They come first, the ground around them after. Children are four
+     * per tile, so only the middle of the screen is worth taking, which is the part a zoom keeps.
      */
     private fun nextDoor(window: TileWindow): List<TileKey> {
         if (window.keys.isEmpty()) return emptyList()
         val parents = if (window.z - 1 >= state.zoomRange.first) {
-            window.keys.map { TileKey(it.z - 1, it.x shr 1, it.y shr 1) }.distinct()
+            val wider = window.zoomedOut(1)
+            val middle = window.at(window.z - 1).toSet()
+            val (first, around) = wider.keys.partition { it in middle }
+            (first + around).map { it.ancestor((it.z - sourceMaxZoom).coerceAtLeast(0)) }.distinct()
         } else {
             emptyList()
         }
@@ -154,6 +174,29 @@ class TileQueue<T>(
         }
         return if (window.z > lastZ) children + parents else parents + children
     }
+
+    /** The coarse tiles over the ground of a zoom out by [UNDER_ZOOM_OUT] levels: a handful. */
+    private fun underneath(window: TileWindow): List<TileKey> {
+        if (window.keys.isEmpty()) return emptyList()
+        val out = minOf(UNDER_ZOOM_OUT, window.z - state.zoomRange.first)
+        val level = (minOf(window.z - out, sourceMaxZoom) - UNDER_LEVELS).coerceAtLeast(state.zoomRange.first)
+        return window.zoomedOut(out).at(minOf(level, window.z - out))
+    }
+
+    /** What this window becomes [levels] further out about its middle: as many tiles, more ground. */
+    private fun TileWindow.zoomedOut(levels: Int): TileWindow {
+        fun IntRange.out(): IntRange {
+            val half = count() / 2f
+            val middle = (first + last + 1) / 2f / (1 shl levels)
+            return floor(middle - half).toInt()..<ceil(middle + half).toInt()
+        }
+        val rows = y.out()
+        val last = (1 shl (z - levels)) - 1
+        return TileWindow(z - levels, x.out(), rows.first.coerceAtLeast(0)..rows.last.coerceAtMost(last))
+    }
+
+    /** The tiles of [level], this window's or a coarser one, over it. */
+    private fun TileWindow.at(level: Int): List<TileKey> = keys.map { it.ancestor(z - level) }.distinct()
 
     private fun TileKey.ancestor(up: Int) = TileKey(z - up, x shr up, y shr up)
 
@@ -204,21 +247,30 @@ class TileQueue<T>(
     }
 
     /**
-     * The most useful outstanding tile: nearest the centre of what is on screen, and only then —
-     * with workers to spare and the map standing still — one the next zoom will want.
+     * The most useful outstanding tile: a coarse one to go underneath while half the workers are
+     * free of those, then the nearest to the centre of what is on screen, and only then — with
+     * workers to spare and the map standing still — one the next zoom will want.
      */
     private suspend fun take(): TileKey? = lock.withLock {
+        if (loadingSoon.size < workers / 2) takeUnder()?.let { return@withLock it }
         wanted.minByOrNull { it.value }?.key?.let { best ->
             wanted.remove(best)
             loading += best
             return@withLock best
         }
         if (loadingSoon.size >= maxOf(1, workers / 2)) return@withLock null
+        takeUnder()?.let { return@withLock it }
         if (moved.elapsedNow() < SETTLE) return@withLock null
         val best = soon.minByOrNull { it.value }?.key ?: return@withLock null
         soon.remove(best)
         loadingSoon += best
         best
+    }
+
+    /** The next coarse tile, marked as loading. Called with [lock] held. */
+    private fun takeUnder(): TileKey? = under.minByOrNull { it.value }?.key?.also { best ->
+        under.remove(best)
+        loadingSoon += best
     }
 
     private fun recentlyFailed(key: TileKey): Boolean {
@@ -233,6 +285,10 @@ class TileQueue<T>(
 
         /** How long the map has to hold still before a tile nobody is looking at is worth a request. */
         val SETTLE = 250.milliseconds
+
+        /** How many levels of zooming out the coarse tiles reach over, and how far above that they are. */
+        const val UNDER_ZOOM_OUT = 3
+        const val UNDER_LEVELS = 2
 
         /** Added to a distance from the centre to put a tile of the ring ahead after every one on screen. */
         const val AHEAD = 1 shl 24

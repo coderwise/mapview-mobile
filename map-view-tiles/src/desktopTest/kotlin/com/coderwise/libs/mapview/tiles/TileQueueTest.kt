@@ -10,12 +10,15 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.coderwise.libs.mapview.LatLon
 import com.coderwise.libs.mapview.MapCameraState
 import com.coderwise.libs.mapview.MapState
 import com.coderwise.libs.mapview.MapView
 import com.coderwise.libs.mapview.TileKey
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -24,6 +27,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -46,9 +50,9 @@ class TileQueueTest {
     fun stop() = scope.cancel()
 
     /** A 256 dp map at 1x, so a tile is one screen's width and a window is a handful of them. */
-    private fun ComposeUiTest.show(camera: MapCameraState, state: MapState<*>) = setContent {
+    private fun ComposeUiTest.show(camera: MapCameraState, state: MapState<*>, side: Dp = 256.dp) = setContent {
         CompositionLocalProvider(LocalDensity provides Density(1f)) {
-            MapView(camera, Modifier.size(256.dp)) {
+            MapView(camera, Modifier.size(side)) {
                 layer(state) { Box(Modifier.fillMaxSize()) }
             }
         }
@@ -189,7 +193,8 @@ class TileQueueTest {
 
     @Test
     fun `a tile fetched ahead of the screen goes before one that was shown`() = runComposeUiTest {
-        val state = MapState<String>()
+        // No level above this one, so what is held is what was shown and nothing is fetched ahead.
+        val state = MapState<String>(zoomRange = 6..19)
         val camera = MapCameraState(zoom = 6f)
         show(camera, state)
         await("a window") { state.windowKeys().isNotEmpty() }
@@ -222,7 +227,8 @@ class TileQueueTest {
 
     @Test
     fun `tiles shown again are kept over tiles that were only fetched earlier`() = runComposeUiTest {
-        val state = MapState<String>()
+        // No level above this one, so what is held is what was shown and nothing is fetched ahead.
+        val state = MapState<String>(zoomRange = 6..19)
         val camera = MapCameraState(zoom = 6f)
         show(camera, state)
         await("a window") { state.windowKeys().isNotEmpty() }
@@ -285,8 +291,8 @@ class TileQueueTest {
             assertEquals(8, state.window.z)
             // Long enough for the next-door levels to have been started if they were going to be.
             pause(600)
-            val levels = synchronized(fetched) { fetched.map { it.z }.toSet() }
-            assertEquals(setOf(6), levels, "fetched levels")
+            val deepest = synchronized(fetched) { fetched.maxOf { it.z } }
+            assertEquals(6, deepest, "deepest level fetched")
         }
 
     @Test
@@ -328,5 +334,55 @@ class TileQueueTest {
         val lastOnScreen = fetched.indexOfLast { it in onScreen }
         val firstAhead = fetched.indexOfFirst { it in ring }
         assertTrue(ring.isNotEmpty() && firstAhead > lastOnScreen, "ring fetched before the screen: $fetched")
+    }
+
+    /** A map at rest until nothing more is fetched, and then a source that has stopped answering. */
+    private fun ComposeUiTest.restThenCutOff(camera: MapCameraState): MapState<String> {
+        val state = MapState<String>()
+        val cutOff = AtomicBoolean()
+        val fetched = AtomicInteger()
+        TileQueue(scope, state) { key ->
+            if (cutOff.get()) awaitCancellation()
+            fetched.incrementAndGet()
+            "$key"
+        }
+        // Wide enough that the parents of what is on screen are not the whole of the level above.
+        show(camera, state, side = 1000.dp)
+        await("the window to fill") {
+            state.windowKeys().isNotEmpty() && state.windowKeys().all { state.peek(it) != null }
+        }
+        var before = -1
+        await("the queue to go quiet") {
+            val now = fetched.get()
+            (now == before).also { before = now; if (!it) pause(600) }
+        }
+        cutOff.set(true)
+        return state
+    }
+
+    @Test
+    fun `a zoom out one level finds its whole screen already fetched`() = runComposeUiTest {
+        val camera = MapCameraState(zoom = 6f)
+        val state = restThenCutOff(camera)
+
+        runOnIdle { camera.moveTo(camera.center, 5f) }
+        await("the window above") { state.window.z == 5 }
+        val missing = state.windowKeys().filter { state.peek(it) == null }
+        assertTrue(missing.isEmpty(), "not fetched ahead: $missing")
+    }
+
+    @Test
+    fun `a zoom out several levels has a coarse tile under every cell`() = runComposeUiTest {
+        val camera = MapCameraState(zoom = 6f)
+        val state = restThenCutOff(camera)
+
+        for (z in 5 downTo 3) {
+            runOnIdle { camera.moveTo(camera.center, z.toFloat()) }
+            await("level $z") { state.window.z == z }
+            val blank = state.windowKeys().filter { key ->
+                (0..key.z).none { up -> state.peek(TileKey(key.z - up, key.x shr up, key.y shr up)) != null }
+            }
+            assertTrue(blank.isEmpty(), "nothing to draw at level $z: $blank")
+        }
     }
 }
